@@ -50,6 +50,7 @@ class Selector(Item):
     card: Id | None = links("cards", default=None)
     terrain: Id | None = links("terrain_types", default=None)
     color: Id | None = None
+    icon: Id | None = None
     flag: Id | None = None
 
 

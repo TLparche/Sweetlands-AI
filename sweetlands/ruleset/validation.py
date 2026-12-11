@@ -134,6 +134,8 @@ def validate(directory, *, allow_draft=False):
                 and value.color not in colors
             ):
                 errors.append(f"{path}: unknown selector color")
+            if isinstance(value, Selector) and value.icon and value.icon not in icons:
+                errors.append(f"{path}: unknown selector icon")
             if (
                 isinstance(value, Industry)
                 and solo
