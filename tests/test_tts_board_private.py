@@ -166,3 +166,45 @@ def test_automation_build_verify(tmp_path):
     argv = ["--out", str(tmp_path)]
     assert cli.main(["build", *argv, "--name", "board-test"]) == 0
     assert cli.main(["verify", *argv]) == 0
+
+
+def test_city_overflow_uses_effective_table(game):
+    _, _, data = game
+    cfg = data["board"]
+    selector = next(
+        s["id"] for s in cfg["selectors"] if s["metric"] == "city_components"
+    )
+    rule = next(
+        r
+        for r in cfg["passing"]
+        if r["effect"].get("cond", {}).get("left") == {"count": selector}
+    )
+    thresholds = {}
+    effect = rule["effect"]
+    while effect.get("op") == "if" and effect["cond"]["cmp"] == "eq":
+        thresholds[effect["cond"]["right"]] = effect["then"]
+        effect = effect.get("else", {})
+    maximum = max(thresholds)
+    expected = thresholds[maximum]
+    graph = {"hexes": {}}
+    snapshot = {"hexes": [], "roads": []}
+    for i in range(maximum + 1):
+        group = [f"toy-{i}-{j}" for j in range(cfg["city_kinds"])]
+        for j, key in enumerate(group):
+            snapshot["hexes"].append({"id": key, "building": str(j)})
+            graph["hexes"][key] = {"neighbors": [k for k in group if k != key]}
+    h = LuaHarness(data)
+    calculate = h.lua.eval('sl_require("shell.passing").calculate')
+    rows = calculate(
+        h.lua.table_from(snapshot, recursive=True),
+        h.lua.table_from(graph, recursive=True),
+        h.lua.table_from({"owned": {}}, recursive=True),
+        h.lua.globals().SL_DATA.board,
+        h.lua.globals().SL_DATA.score_counters,
+    )
+    row = next(r for r in rows.values() if r.id == rule["id"])
+    assert not row.manual
+    assert (
+        row.deltas["points." + data["score_counters"][expected["kind"]]]
+        == expected["q"]
+    )
