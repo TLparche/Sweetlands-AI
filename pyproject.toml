@@ -13,6 +13,7 @@ sl-hygiene = "sweetlands.hygiene:main"
 sl-tts = "sweetlands.tts.cli:main"
 sl-extract = "sweetlands.extract.cli:main"
 sl-data = "sweetlands.ruleset.cli:main"
+sl-review = "sweetlands.review.cli:main"
 
 [dependency-groups]
 dev = [
