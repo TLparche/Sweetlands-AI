@@ -1,15 +1,22 @@
 import json
 import shutil
+from functools import partial
 from pathlib import Path
 
 import pytest
 
+from sweetlands.engine import Game, GameSpec, Procedure
 from sweetlands.eval import evaluate, summarize
 from sweetlands.eval.cli import main
 from sweetlands.eval.common import character_factories, check_output
 from sweetlands.ruleset import load_ruleset, ruleset_hash
 
 TOY = Path(__file__).parent / "fixtures" / "ruleset_toy"
+
+
+def build_factory(ruleset, character_id):
+    assert character_id in {c.id for c in ruleset.characters}
+    return partial(Game, GameSpec(ruleset), procedure=Procedure(free_limit=0))
 
 
 def test_summary_strict_thresholds_and_quantiles():
@@ -69,6 +76,8 @@ def test_cli_writes_report(tmp_path, capsys):
             [
                 "--ruleset",
                 str(TOY),
+                "--factory",
+                f"{__name__}:build_factory",
                 "--seeds",
                 "3",
                 "8",
@@ -83,6 +92,8 @@ def test_cli_writes_report(tmp_path, capsys):
     result = json.loads(output.read_text("utf-8"))
     assert result["seeds"] == [3, 8]
     assert result["overall"]["games"] == 2
+    assert result["factory"] == f"{__name__}:build_factory"
+    assert result["engine_configs"][0]["procedure_config"]["free_limit"] == 0
     assert "캐릭터" in capsys.readouterr().out
 
 
