@@ -14,6 +14,7 @@ sl-tts = "sweetlands.tts.cli:main"
 sl-bridge = "sweetlands.tts.bridge:main"
 sl-extract = "sweetlands.extract.cli:main"
 sl-data = "sweetlands.ruleset.cli:main"
+sl-review = "sweetlands.review.cli:main"
 
 [dependency-groups]
 dev = [

@@ -1,0 +1,48 @@
+<!doctype html>
+<html lang="ko">
+  <head>
+    <meta charset="utf-8" />
+    <meta name="viewport" content="width=device-width, initial-scale=1" />
+    <title>규칙 검수실</title>
+    <link rel="stylesheet" href="/style.css" />
+    <script type="module" src="/review.js"></script>
+  </head>
+  <body>
+    <header>
+      <h1>규칙 검수실</h1>
+      <nav aria-label="검수 화면">
+        <button data-tab="items" aria-current="page">항목 검수</button
+        ><button data-tab="glossary">용어집</button> <button data-tab="map">맵</button
+        ><button data-tab="rulings">판정</button>
+      </nav>
+      <div id="progress"></div>
+    </header>
+    <div id="error" role="alert" hidden></div>
+    <details id="validation" hidden>
+      <summary></summary>
+      <ul></ul>
+    </details>
+    <div id="layout">
+      <aside>
+        <h2>항목 목록</h2>
+        <label>검색<input id="search" type="search" placeholder="이름 또는 ID" /></label>
+        <label
+          >필터<select id="filter">
+            <option value="">전체 상태</option>
+            <option value="draft">초안</option>
+            <option value="reviewed">승인됨</option>
+            <option value="disputed">이의 있음</option>
+            <option value="pending">확인 대기 필드</option>
+            <option value="different">제안과 다름</option>
+          </select></label
+        >
+        <div id="tree"></div>
+      </aside>
+      <main>
+        <div id="heading"></div>
+        <div id="content"></div>
+        <p id="notice" role="status"></p>
+      </main>
+    </div>
+  </body>
+</html>
