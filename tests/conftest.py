@@ -96,3 +96,14 @@ def repo(tmp_path, installation):
     )
     shutil.copyfile(ROOT / ".gitattributes", folder / ".gitattributes")
     return repository
+
+
+def pytest_collection_modifyitems(config, items):
+    from sweetlands.paths import has_private_data
+
+    if has_private_data():
+        return
+    skip = pytest.mark.skip(reason="private data unavailable")
+    for item in items:
+        if "private" in item.keywords:
+            item.add_marker(skip)
