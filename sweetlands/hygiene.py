@@ -7,7 +7,7 @@ import sys
 from dataclasses import asdict, dataclass
 from pathlib import Path, PurePosixPath
 
-from sweetlands.denylist import Denylist, digest
+from sweetlands.denylist import Denylist, digest, term_entries
 
 LIMIT = 1_000_000
 DIRECTORIES = {
@@ -148,6 +148,22 @@ def load_list():
         raise ConfigError("required denylist is missing")
     print("warning: denylist unavailable", file=sys.stderr)
     return Denylist()
+
+
+def reveal_terms(scanner):
+    wanted = scanner.deny.hashes.intersection(issue.hash for issue in scanner.issues)
+    if not wanted:
+        return
+    terms = list_file().with_name("terms.txt")
+    try:
+        found = {(key, term) for term, _, key in term_entries(terms) if key in wanted}
+    except (OSError, UnicodeError):
+        print("warning: cannot read private terms for reveal", file=sys.stderr)
+        return
+    for key, term in sorted(found):
+        print(f"{key} {json.dumps(term, ensure_ascii=False)}", file=sys.stderr)
+    if wanted - {key for key, _ in found}:
+        print("warning: some matching hashes have no private term", file=sys.stderr)
 
 
 def sensitive(value):
@@ -362,6 +378,7 @@ def main(argv=None):
     group.add_argument("--all", action="store_true")
     group.add_argument("--paths", nargs="+")
     scan.add_argument("--json", action="store_true")
+    scan.add_argument("--reveal", action="store_true")
     build = sub.add_parser("build-denylist")
     build.add_argument("--terms", type=Path, required=True)
     sub.add_parser("pre-commit")
@@ -384,6 +401,8 @@ def main(argv=None):
                 scanner.disk(args.paths)
             else:
                 scanner.staged()
+            if args.reveal:
+                reveal_terms(scanner)
         elif args.action == "pre-commit":
             scanner.identity(
                 effective_identity(role) for role in ("AUTHOR", "COMMITTER")

@@ -6,6 +6,37 @@ import unicodedata
 from collections import deque
 from pathlib import Path
 
+SUFFIXES = (
+    "이",
+    "가",
+    "을",
+    "를",
+    "은",
+    "는",
+    "의",
+    "에",
+    "와",
+    "과",
+    "도",
+    "만",
+    "로",
+    "으로",
+    "에서",
+    "에게",
+    "한테",
+    "까지",
+    "부터",
+    "처럼",
+    "보다",
+    "이나",
+    "나",
+    "랑",
+    "이랑",
+    "이다",
+    "입니다",
+    "이고",
+)
+
 
 def digest(value):
     return hashlib.sha256(value.encode("utf-8", "surrogatepass")).hexdigest()
@@ -37,6 +68,23 @@ def eligible(tokens):
     ) or re.fullmatch(r"[가-힣]{3,}", term) is not None
 
 
+def term_entries(path):
+    for line in Path(path).read_text(encoding="utf-8-sig").splitlines():
+        line = line.strip()
+        term = line.removeprefix("!")
+        tokens = words(term)
+        if tokens and (line.startswith("!") or eligible(tokens)):
+            yield term, len(tokens), digest(" ".join(tokens))
+
+
+def word_endings(word):
+    yield word
+    if re.fullmatch(r"[가-힣]{3,}", word):
+        for suffix in SUFFIXES:
+            if len(word) - len(suffix) >= 2 and word.endswith(suffix):
+                yield word[: -len(suffix)]
+
+
 class Denylist:
     def __init__(self, hashes=(), lengths=()):
         self.hashes = set(hashes)
@@ -60,13 +108,9 @@ class Denylist:
     def build(cls, terms, target):
         result = cls()
         lengths = set()
-        for line in Path(terms).read_text(encoding="utf-8-sig").splitlines():
-            line = line.strip()
-            forced = line.startswith("!")
-            tokens = words(line[1:] if forced else line)
-            if tokens and (forced or eligible(tokens)):
-                lengths.add(len(tokens))
-                result.hashes.add(digest(" ".join(tokens)))
+        for _, length, key in term_entries(terms):
+            lengths.add(length)
+            result.hashes.add(key)
         result.lengths = sorted(lengths)
         target.parent.mkdir(parents=True, exist_ok=True)
         header = "# ngrams " + " ".join(map(str, result.lengths))
@@ -90,10 +134,14 @@ class Denylist:
             for word in words(part):
                 window.append((line, word))
                 ending = list(window)
+                variants = tuple(word_endings(word))
                 for size in self.lengths:
                     if size > len(window):
                         break
                     pieces = ending[-size:]
-                    key = digest(" ".join(w for _, w in pieces))
-                    if key in self.hashes:
-                        yield pieces[0][0], key
+                    tokens = [w for _, w in pieces]
+                    for last in variants:
+                        tokens[-1] = last
+                        key = digest(" ".join(tokens))
+                        if key in self.hashes:
+                            yield pieces[0][0], key
