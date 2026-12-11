@@ -84,11 +84,12 @@ function solo.click(command, index)
     end
 end
 
-function solo.render(prefix, set)
+function solo.render(page, prefix, set, show)
     local view = solo.snapshot()
     set(prefix .. "solo", "text", view.enabled and "1인 · 켜짐" or "1인 · 꺼짐")
-    set(prefix .. "solobar", "active", view.enabled)
-    set(prefix .. "soloinfo", "active", view.enabled)
+    show("solo", page.mode, 28)
+    show("solobar", page.mode and view.enabled, 28)
+    show("soloinfo", page.mode and view.enabled, 66)
     if not view.enabled then return end
     local selected = solo.cards[tostring(actions.round())] or {}
     for i, deck in ipairs(data.decks) do

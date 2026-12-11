@@ -144,20 +144,24 @@ function income.click(color, command, page)
     end
 end
 
-function income.render(color, page, prefix, set, describe)
+function income.render(color, page, prefix, set, describe, show)
     local r = actions.round()
     local record = (income.history[color] or {})[key(r)]
     local status = record and (record.step == #record.plan and "완료" or "계속") or "시작"
     if record and record.waiting then status = "선택 대기" end
-    set(prefix .. "income", "text", "수입 단계 · " .. status)
+    show("income", page.round, 28)
+    set(prefix .. "income", "text", "수입 처리 · " .. status)
     local row = data.sources[page.source or 1]
-    set(prefix .. "sourcebar", "active", page.sources and row ~= nil or false)
+    show("sourcebar", page.sources and row, 28)
     local info = "지원 타일·보유 능력 확인 / 정리 손패 " .. data.keep
     if data.native_draw then info = info .. " / 기본 손패는 원본 배분" end
     if page.sources and row then
-        info = row.label .. (selected(color, row, r) and " · 적용 · " or " · 미적용 · ") ..
-            describe(row.effects[1]) .. "\n" .. info
+        local source = row.label .. (selected(color, row, r) and " · 적용 · " or " · 미적용 · ") ..
+            describe(row.effects[1])
+        set(prefix .. "sourceinfo", "text", source)
     end
+    show("sourceinfo", page.sources and row, 46)
+    show("roundinfo", page.round, 66)
     set(prefix .. "roundinfo", "text", info .. "\n복수 마커 트랙은 수동 진행 / 장벽·최초 도착 확인")
 end
 

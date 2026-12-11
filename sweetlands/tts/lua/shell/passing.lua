@@ -305,8 +305,13 @@ function passing.click(color, confirm)
     end
 end
 
-function passing.render(color, prefix, set)
+function passing.render(color, prefix, set, show, expanded)
     local current = previews[color]
+    show("confirm", expanded and current, 28)
+    if not expanded or not current then
+        show("breakdown", false)
+        return
+    end
     local lines = {}
     for _, row in ipairs(current and current.rows or {}) do
         local parts = {}
@@ -321,6 +326,7 @@ function passing.render(color, prefix, set)
         if reference.total then table.insert(lines,"원본 계산기 · 마지막 종료 점수 " .. reference.total) end
     end
     set(prefix .. "breakdown","text",table.concat(lines,"\n"))
+    show("breakdown", true, #lines * 22 + 6)
     set(prefix .. "confirm","interactable",current ~= nil)
 end
 return passing

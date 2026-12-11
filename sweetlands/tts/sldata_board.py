@@ -3,6 +3,7 @@ from xml.etree import ElementTree as ET
 
 from sweetlands.extract.inventory import read_json
 
+from .hud_layout import button, line
 from .save import iter_objects
 
 
@@ -189,43 +190,9 @@ def board_data(root, rules):
     }
 
 
-def board_hud(panel, box, prefix, data):
+def board_hud(toolbar, box, prefix, data):
     if "board" not in data:
         return
-    panel.set("height", "790")
-    box.find(f".//*[@id='{prefix}undo_note']").set(
-        "text", "Undo는 카운터를 되돌립니다. 뒤집힌 타일은 그대로 둡니다."
-    )
-    for i in range(1, data["hud_rows"] + 1):
-        row = box.find(f".//*[@id='{prefix}row{i}']")
-        row[0].set("preferredWidth", "90")
-        row[0].tag = "Button"
-        row[0].set("onClick", "SL_hud_click")
-        for key, title in (("fetch", "가져오기"), ("marks", "강조")):
-            ET.SubElement(
-                row,
-                "Button",
-                id=f"{prefix}{key}{i}",
-                text=title,
-                onClick="SL_hud_click",
-                fontSize="13",
-            )
-    row = ET.SubElement(box, "HorizontalLayout", preferredHeight="28")
-    for key, title in (("pass", "패스 내역"), ("confirm", "자동 점수 반영")):
-        ET.SubElement(
-            row,
-            "Button",
-            id=prefix + key,
-            text=title,
-            onClick="SL_hud_click",
-            fontSize="15",
-        )
-    ET.SubElement(
-        box,
-        "Text",
-        id=prefix + "breakdown",
-        alignment="UpperLeft",
-        color="White",
-        fontSize="14",
-        preferredHeight="145",
-    )
+    button(toolbar, prefix, "pass", "패스 내역", flexibleWidth="1")
+    line(box, prefix, "breakdown", active="false")
+    button(box, prefix, "confirm", "자동 점수 반영", active="false")

@@ -6,6 +6,7 @@ from sweetlands.ruleset import load_ruleset, ruleset_hash
 from sweetlands.ruleset.stage import effective_dir
 
 from .build import plan_hooks
+from .hud_layout import button, icon, line, row
 from .sldata_board import board_data, board_hud
 from .sldata_round import round_data, round_xml
 
@@ -128,82 +129,51 @@ def generate_hooks(save, root, data):
 
 
 def hud_xml(data):
-    def button(row, prefix, key, label, **attrs):
-        ET.SubElement(
-            row,
-            "Button",
-            id=prefix + key,
-            onClick="SL_hud_click",
-            fontSize="15",
-            text=label,
-            **attrs,
-        )
-
-    def line(box, prefix, key, height, color="White", **attrs):
-        return ET.SubElement(
-            box,
-            "Text",
-            id=prefix + key,
-            preferredHeight=str(height),
-            color=color,
-            fontSize="15",
-            alignment="MiddleLeft",
-            **attrs,
-        )
-
     panels = []
+    options = data["hud_options"]
+    initial = next(iter(data.get("hud_icons", {}).values()), None)
     for color in sorted(data["roles"]["counters"]):
         prefix = "sl_" + color + "_"
         panel = ET.Element(
-            "Panel",
-            id=prefix + "panel",
-            visibility=color,
-            rectAlignment="UpperRight",
-            offsetXY="-12 -84",
-            width="370",
-            color="#14222AF2",
+            "Panel", id=prefix + "panel", visibility=color, rectAlignment="UpperRight",
+            offsetXY="-12 -84", width="420", height="76", color="#13272CF4",
         )
         scroll = ET.SubElement(
-            panel,
-            "VerticalScrollView",
-            scrollSensitivity="30",
-            color="#00000000",
+            panel, "VerticalScrollView", id=prefix + "scroll", vertical="false",
+            verticalScrollbarVisibility="AutoHide", scrollSensitivity="30", color="#00000000",
         )
         box = ET.SubElement(
-            scroll,
-            "VerticalLayout",
-            padding="10 10 8 8",
-            spacing="3",
-            childForceExpandHeight="false",
+            scroll, "VerticalLayout", id=prefix + "content", height="76",
+            padding="8 8 6 6", spacing="2", childForceExpandHeight="false",
         )
-        line(box, prefix, "summary", 82)
-        round_xml(box, prefix, data)
-        line(box, prefix, "warning", 48, color="#FFCF82")
-        line(box, prefix, "pending", 22, text="남은 배치")
+        line(box, prefix, "header", text="대기 중", preferredHeight="32")
         for i in range(1, data["hud_rows"] + 1):
-            row = ET.SubElement(
-                box,
-                "HorizontalLayout",
-                id=prefix + f"row{i}",
-                preferredHeight="27",
-                active="false",
-            )
-            line(row, prefix, f"item{i}", 27, preferredWidth="190")
-            button(row, prefix, f"less{i}", "−1")
-            button(row, prefix, f"done{i}", "완료")
-        button(box, prefix, "next", "다음 배치", preferredHeight="24", active="false")
-        line(box, prefix, "choice", 22, text="선택 대기")
-        for i in range(1, data["hud_options"] + 1):
-            button(box, prefix, f"option{i}", "", preferredHeight="27", active="false")
-        button(box, prefix, "more", "다음 선택지", preferredHeight="24", active="false")
-        line(box, prefix, "ledger", 104)
-        button(
-            box, prefix, "undo", "Undo · 마지막 카운터 변경 취소", preferredHeight="30"
-        )
-        line(box, prefix, "undo_note", 24, text="카드와 보드 이동은 직접 되돌려 주세요")
-        board_hud(panel, box, prefix, data)
-        total = 620 + 200 * ("round_tools" in data) + 190 * ("board" in data)
-        box.set("height", str(total))
-        panel.set("height", str(min(total, 820)))
+            step = row(box, prefix, f"row{i}", active="false")
+            line(step, prefix, f"number{i}", preferredWidth="22", fontStyle="Bold")
+            icon(step, prefix, f"icon{i}", initial)
+            if "board" in data:
+                button(step, prefix, f"item{i}", flexibleWidth="1")
+            else:
+                line(step, prefix, f"item{i}", flexibleWidth="1")
+            line(step, prefix, f"count{i}", preferredWidth="42", fontStyle="Bold")
+            button(step, prefix, f"less{i}", "−1", preferredWidth="34")
+            button(step, prefix, f"done{i}", "완료", preferredWidth="40")
+            if "board" in data:
+                button(step, prefix, f"fetch{i}", "가져오기", preferredWidth="62")
+                button(step, prefix, f"marks{i}", "강조", preferredWidth="40")
+            for j in range(1, options + 1):
+                n = (i - 1) * options + j
+                opt = row(box, prefix, f"optrow{n}", active="false", padding="28 0 0 0")
+                icon(opt, prefix, f"opticon{n}", initial)
+                button(opt, prefix, f"option{n}", flexibleWidth="1")
+            button(box, prefix, f"more{i}", "다음 선택지", active="false")
+        button(box, prefix, "next", "다음 순서", active="false")
+        line(box, prefix, "warning", active="false").set("color", "#FFE09E")
+        toolbar = row(box, prefix, "tools", preferredHeight="28")
+        button(toolbar, prefix, "undo", "Undo", flexibleWidth="1")
+        round_xml(toolbar, box, prefix, data)
+        board_hud(toolbar, box, prefix, data)
+        button(toolbar, prefix, "history", "원장", flexibleWidth="1")
+        line(box, prefix, "ledger", active="false")
         panels.append(ET.tostring(panel, encoding="unicode"))
     return "\n" + "\n".join(panels)

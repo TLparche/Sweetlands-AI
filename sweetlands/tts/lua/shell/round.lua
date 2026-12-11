@@ -28,9 +28,9 @@ function round.click(color, command, index, page)
     solo.click(command, index)
 end
 
-function round.render(color, page, prefix, set, describe)
-    income.render(color, page, prefix, set, describe)
-    solo.render(prefix, set)
+function round.render(color, page, prefix, set, describe, show)
+    income.render(color, page, prefix, set, describe, show)
+    solo.render(page, prefix, set, show)
 end
 
 state.register("round_tools", round.save)

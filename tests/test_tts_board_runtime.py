@@ -176,6 +176,7 @@ def runtime():
             local effect={op=op,max=n}
             if op=="place_terrain" then effect.types={"sand"} end
             SL.actions.apply("Blue",sl_require("core.effects").evaluate(effect,SL_DATA),"action","toy")
+            sl_require("shell.hud").refresh()
         end
         SL.actions.refresh = nil
         sl_require("shell.hud").refresh()

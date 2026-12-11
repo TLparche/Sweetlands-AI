@@ -168,7 +168,7 @@ def test_fixed_effects_draw_round_warning_and_counter_only_undo():
     assert dump(h).round == 2 and "손패" not in ui(h, "warning")
     h.call("getObjectFromGUID", "cab101").setGMNotes("23")
     h.advance(60)
-    assert "Pulse 23" in ui(h, "summary")
+    assert ui(h, "summary") is None and dump(h).players["Blue"].res == {"v": 23}
 
 
 def test_choice_pagination_placement_persistence_and_undo():
@@ -193,15 +193,15 @@ def test_choice_pagination_placement_persistence_and_undo():
         ]
     )
     click(h)
-    button(h, "more")
-    assert "place_terrain" in ui(h, "option1") and ui(h, "option2", "active") == "false"
+    button(h, "more1")
+    assert "place_terrain" in ui(h, "option1") and ui(h, "optrow2", "active") == "false"
     button(h, "option1")
     assert [i["remaining"] for i in pending(h)["items"]] == [3, 4, 2]
     assert pending(h)["choices"][0]["pick"] == 1
-    button(h, "less1")
+    button(h, "less2")
     button(h, "next")
-    assert ui(h, "item1") == "build  2"
-    button(h, "done1")
+    assert ui(h, "item2") == "build" and ui(h, "count2") == "×2"
+    button(h, "done2")
     assert [i["remaining"] for i in pending(h)["items"]] == [2, 4]
     before = dump(h)
     saved = json.loads(h.save_load())
@@ -209,7 +209,7 @@ def test_choice_pagination_placement_persistence_and_undo():
     assert dump(h).model_extra["pending"] == before.model_extra["pending"]
     assert dump(h).ledger_tail == before.ledger_tail
     h.advance(3)
-    assert "2" in ui(h, "item1")
+    assert ui(h, "count2") == "×2"
     button(h, "undo")
     assert not pending(h)["items"] and pending(h)["choices"][0]["pick"] == 2
     button(h, "option2")
@@ -232,7 +232,11 @@ def test_manual_effects_and_unavailable_draw_keep_one_entry():
     click(h)
     assert h.lua.globals().dealt == 0
     assert "수동 드로우" in ui(h, "warning") and "manual" in ui(h, "warning")
-    assert pending(h)["items"][0]["remaining"] == 1 and len(dump(h).ledger_tail) == 1
+    assert len(dump(h).ledger_tail) == 1
+    assert ui(h, "item1") == "draw" and ui(h, "count1") == "×13"
+    button(h, "less1")
+    assert ui(h, "count1") == "×12"
+    button(h, "done1")
     button(h, "less1")
     assert not pending(h)["items"]
 
