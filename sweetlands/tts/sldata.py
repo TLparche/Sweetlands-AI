@@ -6,6 +6,7 @@ from sweetlands.ruleset import load_ruleset, ruleset_hash
 from sweetlands.ruleset.stage import effective_dir
 
 from .build import plan_hooks
+from .sldata_round import round_data, round_xml
 
 
 def action_map(root):
@@ -62,6 +63,7 @@ def build_sldata(root):
     for kind, name in mapping["score_counters"].items():
         labels["points." + name] = labels.get(kind, kind)
     return {
+        **round_data(root, rules, roles),
         "roles": roles,
         "spaces": spaces,
         "events": events,
@@ -100,7 +102,7 @@ def hook_specs(root, data):
         )
     if covered != set(data["events"]):
         raise ValueError("missing action slot binding")
-    return hooks
+    return hooks + data.get("round_tools", {}).get("hooks", [])
 
 
 def generate_hooks(save, root, data):
@@ -143,7 +145,7 @@ def hud_xml(data):
             rectAlignment="UpperRight",
             offsetXY="-12 -84",
             width="370",
-            height="600",
+            height="800" if "round_tools" in data else "600",
             color="#14222AF2",
         )
         box = ET.SubElement(
@@ -154,6 +156,7 @@ def hud_xml(data):
             childForceExpandHeight="false",
         )
         line(box, prefix, "summary", 82)
+        round_xml(box, prefix, data)
         line(box, prefix, "warning", 48, color="#FFCF82")
         line(box, prefix, "pending", 22, text="남은 배치")
         for i in range(1, data["hud_rows"] + 1):

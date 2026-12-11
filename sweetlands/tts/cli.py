@@ -13,6 +13,7 @@ from .build import HELLO, build
 from .bundle import build_bundle
 from .save import dump_save, iter_objects, load_save, script_sha256, sha256
 from .sldata import build_sldata, generate_hooks, hook_specs, hud_xml
+from .sldata_round import check_income_hooks, generate_track_map
 
 SAVE = "SL-Auto.json"
 MANIFEST = "build-manifest.json"
@@ -74,6 +75,8 @@ def read_inputs(out, locations):
         )
         tool["builtin_automation"] = True
     hooks = json.loads(files["hooks"].read_bytes()) if "hooks" in files else []
+    if tool.get("builtin_automation") and "hooks" in locations:
+        check_income_hooks(data, hooks)
     if tool.get("builtin_automation") and "hooks" not in locations:
         expected = hook_specs(paths.private_dir(), data)
         if "hooks" in files and hooks != expected:
@@ -145,12 +148,20 @@ def publish(out, artifacts):
 def run(args):
     source_file = paths.private_path("source_save")
     source = source_file.read_bytes()
-    if args.command == "hooks":
+    if args.command in {"hooks", "track-map"}:
         if sha256(source) != paths.private_config()["paths"]["source_save_sha256"]:
             raise ValueError("source SHA-256 mismatch")
         root = paths.private_dir()
+        if args.command == "track-map":
+            from sweetlands.ruleset import load_ruleset
+            from sweetlands.ruleset.stage import effective_dir
+
+            mapping = generate_track_map(load_save(source), root, load_ruleset(effective_dir(root)))
+            publish(root / "tts", {"track-map.json": dump_save(mapping)})
+            print(f"track-map OK  markers={len(mapping['markers'])}")
+            return
         hooks = generate_hooks(load_save(source), root, build_sldata(root))
-        publish(root / "tts", {"hooks.json": dump_save(hooks)})
+        publish(args.out or root / "tts", {"hooks.json": dump_save(hooks)})
         print(
             f"hooks OK  objects={len(hooks)}  functions={sum(len(h['wrap']) for h in hooks)}"
         )
@@ -217,7 +228,8 @@ def main(argv=None):
     commands.add_parser("verify").add_argument("--out", type=Path)
     commands.add_parser("hooks").add_subparsers(
         dest="operation", required=True
-    ).add_parser("generate")
+    ).add_parser("generate").add_argument("--out", type=Path)
+    commands.add_parser("track-map").add_subparsers(dest="operation", required=True).add_parser("generate")
     inspect = commands.add_parser("inspect")
     inspect.add_argument(
         "--scripts", action="store_true", help="only list objects containing Lua"
