@@ -314,4 +314,3 @@ state.register("spaces", function(_, warn)
     for _, id in ipairs(util.keys(spaces)) do table.insert(result, {id=id,slots=spaces[id]}) end
     return result
 end)
-
