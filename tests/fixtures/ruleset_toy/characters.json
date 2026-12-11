@@ -1,0 +1,14 @@
+[
+  {
+    "id": "c1",
+    "board": "tray",
+    "starting_resources": {
+      "r1": 4
+    },
+    "starting_income": {
+      "r2": 1
+    },
+    "starting_diamonds": 0,
+    "abilities": []
+  }
+]
