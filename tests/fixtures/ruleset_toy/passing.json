@@ -1,0 +1,11 @@
+[
+  {
+    "id": "p1",
+    "trigger": "pass",
+    "effect": {
+      "op": "if",
+      "cond": {"test": "holding", "resource": "r3", "at_least": 1},
+      "then": {"op": "diamond", "q": 1}
+    }
+  }
+]

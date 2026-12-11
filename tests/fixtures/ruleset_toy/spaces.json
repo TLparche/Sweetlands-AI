@@ -12,6 +12,14 @@
         "op": "track",
         "track": "path",
         "steps": 1
+      },
+      {
+        "op": "choice",
+        "pick": 1,
+        "options": [
+          {"op": "build", "kinds": ["b1"], "max": 1},
+          {"op": "place_road", "min": 1, "max": 2}
+        ]
       }
     ]
   },
@@ -42,6 +50,11 @@
         "types": [
           "t1"
         ]
+      },
+      {
+        "op": "rabbit",
+        "n": 1,
+        "up_to": true
       }
     ]
   },
@@ -54,6 +67,9 @@
       }
     ],
     "rewards": [
+      {
+        "op": "take_disc"
+      },
       {
         "op": "draw",
         "n": {

@@ -1,0 +1,7 @@
+[
+  {
+    "id": "swap",
+    "trigger": "ongoing",
+    "effect": {"op": "convert", "from": "r1", "to": "r3", "rate": [1, 2]}
+  }
+]
