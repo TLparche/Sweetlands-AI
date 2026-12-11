@@ -67,20 +67,6 @@ class SoloEffects:
                 self.effects(
                     0, next(t for t in self._row(k).slots if t.id == slot).rewards
                 )
-            case "flip_cell":
-                h = args[0]
-                if (
-                    s.face[h] >= 0
-                    and not s.flipped[h]
-                    and any(s.roads[0, e] for e in spec.incident[h])
-                ):
-                    s.flipped[h] = True
-                    key = self.rules.terrain_types[s.terrain[0, h]].id
-                    if (
-                        not self.procedure.special_on_placement
-                        or len(spec.faces[key]) == 1
-                    ):
-                        self.effects(0, self._face_rewards(h))
             case "zones":
                 n = 0
                 for i, (cells, edges) in enumerate(spec.draw_zones):

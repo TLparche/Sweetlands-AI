@@ -286,7 +286,7 @@ def test_map_flips_once_in_both_orders_and_connects_ports(spec, road_first):
         place_tile()
         place_road()
     assert g.state.flipped[h] and g.state.points[0, 0] == 4
-    g.continue_solo("flip_cell", h)
+    assert not g.flip_rewards(h)
     assert g.state.points[0, 0] == 4
     assert count(g, "ports") == 0
     effect(g, op="place_terrain", min=1, max=1, types=["plain"])
@@ -590,3 +590,24 @@ def test_nested_unlock_and_industry_printed_reward():
     effect(g, op="industry")
     act(g, "procedure", "group", "left")
     assert g.state.points[0, 0] == 11
+
+
+def test_both_incident_tiles_flip_before_first_reward_choice():
+    rules = synthetic()
+    rules.rounds.solo.faces[0].rewards = [
+        TypeAdapter(Program).validate_python(
+            {"op": "choice", "pick": 1, "options": [points(2), points(3)]}
+        )
+    ]
+    spec = SoloSpec(rules)
+    g = game(spec)
+    sites = {spec.hexes["near"], spec.hexes["far"]}
+    e = next(i for i, cells in enumerate(spec.edge_cells) if cells == sites)
+    g.state.roads[0, next(iter(spec.edge_neighbors[e]))] = True
+    for h in sites:
+        g.state.terrain[0, h] = 0
+        g.state.face[h] = 0
+    effect(g, op="place_road", min=1, max=1)
+    act(g, "road", spec.topology.edges[e][0])
+    assert g.state.stack[-1].kind == "CHOICE" and all(g.state.flipped[h] for h in sites)
+    assert g.state.points[0, 0] == 0

@@ -151,12 +151,27 @@ class BoardActions:
             return self.spec.side.capital_rewards or []
         return self.spec.settings.faces[self.state.face[h]].rewards
 
+    def flip_rewards(self, h):
+        s, spec = self.state, self.spec
+        if (
+            s.face[h] < 0
+            or s.flipped[h]
+            or not any(s.roads[0, e] for e in spec.incident[h])
+        ):
+            return ()
+        s.flipped[h] = True
+        key = self.rules.terrain_types[s.terrain[0, h]].id
+        if self.procedure.special_on_placement and len(spec.faces[key]) > 1:
+            return ()
+        return self._face_rewards(h)
+
     def _terrain(self, h, t, i):
         s, spec = self.state, self.spec
         site = spec.hexes[h]
         s.face[site] = i
         s.terrain[0, site] = spec.index["terrain_types"][t]
-        self.schedule(stage("flip_cell", site), stage("zones"))
+        self.continue_solo("zones")
+        self.effects(0, self.flip_rewards(site))
         self.effects(0, spec.tiles[site].bonus)
         if self.procedure.special_on_placement and len(spec.faces[t]) > 1:
             self.effects(0, self._face_rewards(site))

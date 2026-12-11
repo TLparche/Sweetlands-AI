@@ -440,7 +440,12 @@ class SoloGame(SoloEffects, BoardActions, Game):
         else:
             e = spec.edges[args[0]]
             s.roads[0, e] = True
-            self.schedule(
-                *(stage("flip_cell", int(h)) for h in sorted(spec.edge_cells[e])),
-                stage("zones"),
+            self.continue_solo("zones")
+            self.effects(
+                0,
+                [
+                    reward
+                    for h in sorted(spec.edge_cells[e])
+                    for reward in self.flip_rewards(h)
+                ],
             )
