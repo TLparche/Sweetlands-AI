@@ -16,9 +16,9 @@ function tools.restore(saved)
 end
 
 function tools.item(prefix, i, item, set, label)
-    local selected = placement.selection(item)
+    local selected, _, variant = placement.selection(item)
     if selected then
-        set(prefix .. "item" .. i,"text",label(selected) .. " ↻ " .. item.remaining)
+        set(prefix .. "item" .. i,"text",(variant or label(selected)) .. " ↻ " .. item.remaining)
     end
 end
 

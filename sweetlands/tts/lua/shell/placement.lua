@@ -70,11 +70,19 @@ local function track_markers(color, track)
 end
 
 local function options(item)
-    return item.effect.types or item.effect.kinds or {}
+    local values = {}
+    for _, id in ipairs(item.effect.types or item.effect.kinds or {}) do
+        local variants = (board.data.variants or {})[id]
+        if variants then
+            for _, variant in ipairs(variants) do table.insert(values,{id=id,guid=variant.guid,label=variant.label}) end
+        else table.insert(values,{id=id}) end
+    end
+    return values
 end
 
 function placement.selection(item)
-    return options(item)[item.option or 1]
+    local selected = options(item)[item.option or 1]
+    if selected then return selected.id, selected.guid, selected.label end
 end
 
 local function mark(color, item)
@@ -166,7 +174,7 @@ end
 
 local function fetch(color, item)
     local data, seat = board.data, board.data.seats[color]
-    local selected = placement.selection(item)
+    local selected, variant = placement.selection(item)
     local kind = kinds[item.effect.op]
     local map = getObjectFromGUID(seat.map)
     local pos = map.positionToWorld({data.stage_local[1],1.5,data.stage_local[2]})
@@ -190,7 +198,7 @@ local function fetch(color, item)
         if not source and kind == "terrain" then
             for _, guid in ipairs(util.keys(data.samples)) do
                 local piece, obj = data.samples[guid], getObjectFromGUID(guid)
-                if piece.kind == kind and piece.id == selected and obj then
+                if piece.kind == kind and piece.id == selected and obj and (not variant or variant == guid) then
                     local at = obj.getPosition()
                     local origin = data.loose and data.loose[guid]
                     if origin and (at.x-origin[1])^2+(at.z-origin[2])^2 < 0.3 then
@@ -282,8 +290,11 @@ chain("onObjectDrop", function(player, obj)
         picked[guid] = nil
         if start then
             local i,item,level = pending_track(player,guid)
-            if item == start.item and level and level > start.level then
-                for step = 1, math.min(level-start.level,item.remaining) do actions.placement(player,i,false) end
+            if item == start.item and level then
+                item.progress = item.progress or {}
+                local from = math.max(start.level,item.progress[guid] or start.level)
+                item.progress[guid] = math.max(from,level)
+                for step = 1, math.min(level-from,item.remaining) do actions.placement(player,i,false) end
             end
             return
         end

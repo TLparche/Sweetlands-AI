@@ -270,15 +270,22 @@ local function preview(color)
 end
 
 function passing.save() return confirmed end
-function passing.restore(saved) confirmed = saved end
+function passing.restore(saved)
+    confirmed = {}
+    for color, rounds in pairs(saved) do
+        confirmed[color] = type(rounds) == "table" and rounds or {[tostring(rounds)]=true}
+    end
+end
 function passing.undo(row)
-    if row.kind == "pass" and confirmed[row.color] == row.round then confirmed[row.color] = nil end
+    if row.kind == "pass" and confirmed[row.color] then confirmed[row.color][tostring(row.round)] = nil end
 end
 
 function passing.click(color, confirm)
     local ok, current = pcall(preview, color)
     if not ok then previews[color]=nil; actions.warn(color,tostring(current)); return end
-    if confirmed[color] == current.round then
+    local key = tostring(current.round)
+    confirmed[color] = confirmed[color] or {}
+    if confirmed[color][key] then
         previews[color]=nil; actions.warn(color,"이번 라운드 점수는 이미 반영했습니다"); return
     end
     local old = previews[color]
@@ -292,7 +299,7 @@ function passing.click(color, confirm)
         for k,v in pairs(row.deltas) do if v ~= 0 then total[k] = (total[k] or 0)+v end end
     end
     if actions.apply(color,{deltas=total,pending={},choices={},unsupported={},draws=0},"pass","패스") then
-        confirmed[color], previews[color] = current.round, nil
+        confirmed[color][key], previews[color] = true, nil
         actions.changed("pass")
     end
 end
