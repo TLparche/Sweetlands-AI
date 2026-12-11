@@ -263,6 +263,11 @@ def build(
         if global_appendix != HELLO:
             raise ValueError("invalid built-in bundle")
         global_appendix = HELLO.replace("@BUILD_ID@", build_id)
+    elif build_info.get("builtin_automation"):
+        header, rest = global_appendix.split("\n", 1)
+        if not header.startswith("SL_BUILD = ") or header.count("@BUILD_ID@") != 1:
+            raise ValueError("invalid built-in bundle header")
+        global_appendix = header.replace("@BUILD_ID@", build_id) + "\n" + rest
     save["LuaScript"] = save.get("LuaScript", "") + "\n" + global_appendix
     if xml_appendix is not None:
         save["XmlUI"] = save.get("XmlUI", "") + xml_appendix

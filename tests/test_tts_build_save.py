@@ -271,7 +271,7 @@ def test_cli_round_trip(tmp_path, monkeypatch, capsys, example):
     installed = Path(sys.executable).parent / (
         "sl-tts.exe" if sys.platform == "win32" else "sl-tts"
     )
-    result = subprocess.run([installed, "build"], capture_output=True, check=True)
+    result = subprocess.run([installed, "build", "--hello"], capture_output=True, check=True)
     assert b"modified=2" in result.stdout
     assert cli.main(["verify"]) == 0
     manifest = load_save((tmp_path / "default" / cli.MANIFEST).read_bytes())
@@ -363,7 +363,7 @@ def test_interrupted_publish_can_be_retried(tmp_path, monkeypatch):
 @pytest.mark.private
 def test_private_save_build_and_verify():
     source = paths.private_path("source_save").read_bytes()
-    inputs, _ = cli.read_inputs(paths.private_path("tts_saves_out"), {})
+    inputs, _ = cli.read_inputs(paths.private_path("tts_saves_out"), {"mode": "hello"})
     assert inputs["hooks"] and inputs["build_info"]["builtin_hello"]
     output, manifest = build(source, **inputs)
     assert manifest["modified"]
