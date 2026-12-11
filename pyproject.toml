@@ -17,6 +17,7 @@ sl-extract = "sweetlands.extract.cli:main"
 sl-data = "sweetlands.ruleset.cli:main"
 sl-review = "sweetlands.review.cli:main"
 sl-eval = "sweetlands.eval.cli:main"
+sl-fuzz = "sweetlands.eval.fuzz:main"
 
 [dependency-groups]
 dev = [
