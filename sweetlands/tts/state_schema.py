@@ -63,6 +63,43 @@ class TechTile(StateModel):
     flipped: bool
 
 
+class Position(StateModel):
+    character_id: str | None = None
+    tracks: dict[str, int] | None = None
+    industry: list[int | None] | None = None
+    tableau: list[str] | None = None
+    installed: dict[str, list[str]] | None = None
+    tech_tiles: list[TechTile] | None = None
+    rows: dict[str, list[str]] | None = None
+    unlocks: dict[str, int] | None = None
+    passed: bool | None = None
+
+
+class DumpBindings(StateModel):
+    native_draw: bool = False
+    points: dict[str, str] = Field(default_factory=dict)
+    diamond: str | None = None
+    faces: dict[str, NonNegativeInt] = Field(default_factory=dict)
+    calculator: dict[str, list[str]] = Field(default_factory=dict)
+    capitals: dict[str, str] = Field(default_factory=dict)
+
+
+class Support(StateModel):
+    tiles: list[list[str]]
+    tokens: dict[str, int]
+
+
+class PassRow(StateModel):
+    id: str
+    deltas: dict[str, Number]
+    manual: bool = False
+
+
+class PassScore(StateModel):
+    round: NonNegativeInt
+    rows: list[PassRow]
+
+
 class BoardCell(StateModel):
     id: str
     capital: bool
@@ -70,6 +107,7 @@ class BoardCell(StateModel):
     building: str | None = None
     rabbit: bool | None = None
     flipped: bool | None = None
+    reward: str | None = None
 
 
 class BoardRoad(StateModel):
@@ -104,6 +142,11 @@ class StateDump(StateModel):
     phase: str | None
     turn_color: str | None
     turn_order: list[str]
+    seated: list[str] | None = None
+    bindings: DumpBindings | None = None
+    position: dict[str, Position] | None = None
+    support: Support | None = None
+    pass_score: dict[str, PassScore] | None = None
     players: dict[str, PlayerState] | None = None
     spaces: list[Space] | None = None
     solo: SoloState | None = None

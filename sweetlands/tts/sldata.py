@@ -1,6 +1,7 @@
 from pathlib import Path
 from xml.etree import ElementTree as ET
 
+from sweetlands.crosscheck.bindings import dump_data
 from sweetlands.extract.inventory import read_json
 from sweetlands.ruleset import load_ruleset, ruleset_hash
 from sweetlands.ruleset.stage import effective_dir
@@ -78,6 +79,7 @@ def build_sldata(root):
     for kind, name in mapping["score_counters"].items():
         labels["points." + name] = labels.get(kind, kind)
     return {
+        **dump_data(root, rules, mapping),
         **round_data(root, rules, roles),
         **board_data(root, rules),
         "roles": roles,

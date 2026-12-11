@@ -270,6 +270,7 @@ local function preview(color)
     return {round=round, rows=rows}
 end
 
+passing.preview = preview
 function passing.save() return confirmed end
 function passing.restore(saved)
     confirmed = {}

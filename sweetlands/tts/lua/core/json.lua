@@ -72,6 +72,21 @@ function json.encode(value)
     return encode(value, {})
 end
 
+function json.encode_ascii(value)
+    local encoded = json.encode(value)
+    if unicode then return encoded end
+    return (encoded:gsub("([\194-\244])([\128-\191]+)", function(first, rest)
+        local byte = string.byte(first)
+        local size = byte < 224 and 1 or (byte < 240 and 2 or 3)
+        assert(#rest == size, "invalid UTF-8")
+        local n = byte % (2 ^ (6-size))
+        for i = 1, size do n = n * 64 + string.byte(rest, i) % 64 end
+        if n <= 65535 then return string.format("\\u%04X", n) end
+        n = n - 65536
+        return string.format("\\u%04X\\u%04X", 55296 + math.floor(n/1024), 56320 + n%1024)
+    end))
+end
+
 local escapes = {
     ['"'] = '"', ['\\'] = '\\', ['/'] = '/', b = '\b', f = '\f',
     n = '\n', r = '\r', t = '\t'

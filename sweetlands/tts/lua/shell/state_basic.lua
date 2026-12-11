@@ -101,6 +101,7 @@ state.register("players", function(viewer, warn)
     for color, count in pairs(hands(warn)) do
         player(rows, color).hand = {count = count, card_ids = json.null}
     end
+    if basic.read_cards then basic.read_cards(rows, viewer, warn) end
     return rows
 end)
 

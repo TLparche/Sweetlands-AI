@@ -26,14 +26,21 @@ local function read_section(name, viewer, warn)
 end
 
 function SL_dumpState(viewer)
+    local round, phase = state.round, state.phase
+    local clock_error
+    if state.clock then
+        local ok, r, p = pcall(state.clock)
+        if ok then round, phase = r, p else clock_error = tostring(r) end
+    end
     local result = {
         schema = "sl.tts.state/1", build_id = SL_BUILD.build_id or json.null,
         ruleset_hash = SL_BUILD.ruleset_hash or json.null, seq = state.seq,
-        round = state.round or json.null, phase = state.phase or json.null,
+        round = round or json.null, phase = phase or json.null,
         turn_color = Turns and Turns.turn_color or json.null, turn_order = json.array(),
         sections_present = json.array(), warnings = json.array()
     }
     local order = Turns and (Turns.getTurnOrder and Turns.getTurnOrder() or Turns.order)
+    if clock_error then table.insert(result.warnings, "clock: " .. clock_error) end
     for _, color in ipairs(order or {}) do table.insert(result.turn_order, color) end
     for _, name in ipairs(util.keys(sections)) do
         local function warn(reason)
@@ -47,7 +54,7 @@ function SL_dumpState(viewer)
             warn(type(section) == "string" and section or "section failed")
         end
     end
-    return json.encode(result)
+    return json.encode_ascii(result)
 end
 
 SL.state = state

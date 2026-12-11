@@ -34,6 +34,6 @@ function round.render(color, page, prefix, set, describe)
 end
 
 state.register("round_tools", round.save)
-state.register("solo", solo.snapshot)
+state.register("solo", function() return solo.snapshot(true) end)
 SL.round = round
 return round
