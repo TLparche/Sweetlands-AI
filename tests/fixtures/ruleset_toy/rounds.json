@@ -1,0 +1,19 @@
+{
+  "id": "schedule",
+  "count": 2,
+  "draw": [
+    2,
+    4
+  ],
+  "hand_floor": [
+    0,
+    0
+  ],
+  "cleanup_keep": 2,
+  "phases": [
+    "work",
+    "rest"
+  ],
+  "slot_policy": "any_open",
+  "personal_disc_waives_hand_cost": false
+}

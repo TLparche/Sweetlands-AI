@@ -1,0 +1,16 @@
+[
+  {
+    "id": "stack",
+    "cards": [
+      {
+        "id": "x",
+        "blocks": [
+          {
+            "space": "s2",
+            "slot": "b"
+          }
+        ]
+      }
+    ]
+  }
+]

@@ -1,0 +1,18 @@
+[
+  {
+    "id": "tray",
+    "rows": [
+      {
+        "id": "row",
+        "building": "b1",
+        "slots": [
+          {
+            "id": "one",
+            "cost": [],
+            "rewards": []
+          }
+        ]
+      }
+    ]
+  }
+]

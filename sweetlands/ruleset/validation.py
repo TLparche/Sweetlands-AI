@@ -1,0 +1,143 @@
+import json
+from collections import Counter, defaultdict
+
+from sweetlands.paths import PrivateDataMissing, private_dir
+
+from .dsl import EffectNode, Manual, Model, Round
+from .models import Block, Card, Character, Item, MapSide, Review, Space, Track
+from .storage import expected_counts, load_ruleset, ruleset_hash
+
+
+def _duplicates(values):
+    return [key for key, count in Counter(values).items() if count > 1]
+
+
+def _inventory_errors(ruleset, path):
+    with path.open(encoding="utf-8-sig") as stream:
+        index = json.load(stream)
+    if not isinstance(index, dict):
+        return ["cards.json: expected a CardID index"]
+    tags_by_id = defaultdict(list)
+    if isinstance(index.get("cards"), list):
+        for row in index["cards"]:
+            if not isinstance(row, dict) or "card_id" not in row:
+                return ["cards.json: invalid inventory card record"]
+            tags_by_id[str(row["card_id"])].append(row.get("tags"))
+    else:
+        for card_id, row in index.items():
+            if isinstance(row, dict):
+                tags_by_id[card_id].append(row.get("Tags"))
+    errors = []
+    colors, icons = ruleset.meta.color_tags, ruleset.meta.icon_tags
+    for card in ruleset.cards:
+        records = tags_by_id.get(card.card_id, [])
+        if not records or any(
+            not isinstance(tags, list) or not all(isinstance(tag, str) for tag in tags)
+            for tags in records
+        ):
+            errors.append(f"cards.{card.id}: inventory CardID or Tags missing")
+            continue
+        for tags in records:
+            if [colors[tag] for tag in tags if tag in colors] != [card.color]:
+                errors.append(f"cards.{card.id}: inventory color mismatch")
+            expected = Counter(icon for tag in tags for icon in icons.get(tag, []))
+            if Counter(card.icons) != expected:
+                errors.append(f"cards.{card.id}: inventory icons mismatch")
+    return errors
+
+
+def validate(directory, *, allow_draft=False):
+    ruleset = load_ruleset(directory)
+    counts, ids = {}, {}
+    for section in type(ruleset).model_fields:
+        value = getattr(ruleset, section)
+        items = value if isinstance(value, list) else [value]
+        counts[section] = len(items)
+        ids[section] = {item.id for item in items}
+    errors, warnings = [], []
+    reviews = Counter()
+    effects = Counter()
+    slots = {space.id: {slot.id for slot in space.slots} for space in ruleset.spaces}
+    colors = set(ruleset.meta.color_tags.values())
+    icons = {icon for values in ruleset.meta.icon_tags.values() for icon in values}
+
+    def visit(value, path):
+        if isinstance(value, (list, tuple)):
+            for key in _duplicates(item.id for item in value if isinstance(item, Item)):
+                errors.append(f"{path}: duplicate id {key!r}")
+            for i, item in enumerate(value):
+                visit(item, f"{path}[{i}]")
+        elif isinstance(value, dict):
+            for key, item in value.items():
+                visit(item, f"{path}.{key}")
+        elif isinstance(value, Model):
+            if isinstance(value, Review):
+                reviews[value.status] += 1
+            if isinstance(value, EffectNode):
+                effects["all"] += 1
+                effects["manual"] += isinstance(value, Manual)
+            if isinstance(value, Block) and value.slot not in slots.get(
+                value.space, set()
+            ):
+                errors.append(f"{path}: unknown slot in {value.space}")
+            if (
+                isinstance(value, Space)
+                and (value.opens_round or 1) > ruleset.rounds.count
+            ):
+                errors.append(f"{path}: opening is outside the schedule")
+            if isinstance(value, Round) and value.number > ruleset.rounds.count:
+                errors.append(f"{path}: round is outside the schedule")
+            if isinstance(value, Track) and _duplicates(
+                level.position for level in value.levels
+            ):
+                errors.append(f"{path}: duplicate track position")
+            if isinstance(value, MapSide) and _duplicates(
+                (h.x, h.y) for h in value.hexes
+            ):
+                errors.append(f"{path}: duplicate hex coordinates")
+            if isinstance(value, Card) and (
+                value.color not in colors or set(value.icons) - icons
+            ):
+                errors.append(f"{path}: unknown card color or icon")
+            if isinstance(value, Character) and set(value.icons) - icons:
+                errors.append(f"{path}: unknown character icon")
+            for name, field in type(value).model_fields.items():
+                item = getattr(value, name)
+                key = f"{path}.{field.alias or name}"
+                section = (field.json_schema_extra or {}).get("x-refs")
+                if section and item is not None:
+                    keys = item if isinstance(item, (list, dict)) else [item]
+                    for ref in keys:
+                        if ref not in ids[section]:
+                            errors.append(f"{key}: unknown {section} id {ref!r}")
+                visit(item, key)
+
+    visit(ruleset, "$")
+    for key in _duplicates(card.card_id for card in ruleset.cards):
+        errors.append(f"cards: duplicate CardID {key!r}")
+    for section, expected in expected_counts(directory).items():
+        if counts[section] != expected:
+            errors.append(f"{section}: expected {expected}, found {counts[section]}")
+    if reviews["draft"] and not allow_draft:
+        errors.append("draft items require --allow-draft")
+    try:
+        inventory = private_dir() / "inventory" / "cards.json"
+    except PrivateDataMissing:
+        inventory = None
+    if inventory is None or not inventory.is_file():
+        warnings.append("card inventory unavailable, skipped tag comparison")
+    else:
+        errors.extend(_inventory_errors(ruleset, inventory))
+    return {
+        "valid": not errors,
+        "errors": errors,
+        "warnings": warnings,
+        "sections": counts,
+        "review": dict(reviews),
+        "manual": {
+            "count": effects["manual"],
+            "total_effects": effects["all"],
+            "ratio": effects["manual"] / effects["all"] if effects["all"] else 0,
+        },
+        "ruleset_hash": ruleset_hash(ruleset),
+    }

@@ -1,0 +1,24 @@
+[
+  {
+    "id": "grid",
+    "sides": [
+      {
+        "id": "surface",
+        "hexes": [
+          {
+            "id": "h1",
+            "x": -1,
+            "y": 0,
+            "terrain": "t1"
+          },
+          {
+            "id": "h2",
+            "x": 0,
+            "y": 0,
+            "terrain": "t1"
+          }
+        ]
+      }
+    ]
+  }
+]

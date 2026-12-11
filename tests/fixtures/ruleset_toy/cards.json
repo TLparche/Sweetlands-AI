@@ -1,0 +1,51 @@
+[
+  {
+    "id": "tilewax",
+    "CardID": "card-x",
+    "color": "z",
+    "icons": [
+      "q",
+      "q",
+      "p"
+    ],
+    "cost": [],
+    "abilities": [
+      {
+        "trigger": "on:knead",
+        "effect": {
+          "op": "seq",
+          "effects": [
+            {
+              "op": "pay",
+              "res": {
+                "r4": 1
+              }
+            },
+            {
+              "op": "points",
+              "kind": "v1",
+              "q": {
+                "level": "path"
+              }
+            }
+          ]
+        }
+      }
+    ]
+  },
+  {
+    "id": "stamp",
+    "CardID": "card-y",
+    "color": "y",
+    "icons": [],
+    "cost": [
+      {
+        "op": "pay",
+        "res": {
+          "r3": 1
+        }
+      }
+    ],
+    "abilities": []
+  }
+]

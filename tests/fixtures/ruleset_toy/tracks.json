@@ -1,0 +1,19 @@
+[
+  {
+    "id": "path",
+    "levels": [
+      {
+        "id": "gate",
+        "position": 2,
+        "rewards": [
+          {
+            "op": "gain",
+            "res": {
+              "r4": 3
+            }
+          }
+        ]
+      }
+    ]
+  }
+]

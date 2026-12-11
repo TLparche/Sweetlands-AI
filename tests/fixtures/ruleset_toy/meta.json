@@ -1,0 +1,23 @@
+{
+  "id": "toy",
+  "version": "v1",
+  "players": [
+    1
+  ],
+  "color_tags": {
+    "HueZ": "z",
+    "HueY": "y"
+  },
+  "icon_tags": {
+    "MarkQ": [
+      "q"
+    ],
+    "DoubleQ": [
+      "q",
+      "q"
+    ],
+    "MarkP": [
+      "p"
+    ]
+  }
+}
