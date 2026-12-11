@@ -147,11 +147,16 @@ def hud_xml(data):
             rectAlignment="UpperRight",
             offsetXY="-12 -84",
             width="370",
-            height="800" if "round_tools" in data else "600",
             color="#14222AF2",
         )
-        box = ET.SubElement(
+        scroll = ET.SubElement(
             panel,
+            "VerticalScrollView",
+            scrollSensitivity="30",
+            color="#00000000",
+        )
+        box = ET.SubElement(
+            scroll,
             "VerticalLayout",
             padding="10 10 8 8",
             spacing="3",
@@ -183,5 +188,8 @@ def hud_xml(data):
         )
         line(box, prefix, "undo_note", 24, text="카드와 보드 이동은 직접 되돌려 주세요")
         board_hud(panel, box, prefix, data)
+        total = 620 + 200 * ("round_tools" in data) + 190 * ("board" in data)
+        box.set("height", str(total))
+        panel.set("height", str(min(total, 820)))
         panels.append(ET.tostring(panel, encoding="unicode"))
     return "\n" + "\n".join(panels)
