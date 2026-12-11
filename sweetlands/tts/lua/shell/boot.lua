@@ -9,6 +9,7 @@ if SL_DATA.events then
     actions = sl_require("shell.actions")
     if SL_DATA.round_tools then sl_require("shell.round") end
     hud = sl_require("shell.hud")
+    if SL_DATA.board then sl_require("shell.board_tools") end
 end
 
 local function collect(roles, guids)
@@ -43,6 +44,7 @@ chain("onSave", function()
     local record = json.decode(saved)
     record.actions = actions.save()
     if SL.round then record.round_tools = SL.round.save() end
+    if SL.board_tools then record.board = SL.board_tools.save() end
     return json.encode(record)
 end)
 chain("onLoad", function(saved)
@@ -52,6 +54,7 @@ chain("onLoad", function(saved)
             local record = actions and json.decode(saved)
             if record and record.actions then actions.restore(record.actions) end
             if record and record.round_tools and SL.round then SL.round.restore(record.round_tools) end
+            if record and record.board and SL.board_tools then SL.board_tools.restore(record.board) end
         end)
         if not ok then log.error(err) end
     end
