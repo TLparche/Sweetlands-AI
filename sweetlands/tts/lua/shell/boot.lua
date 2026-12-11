@@ -4,6 +4,11 @@ local log = sl_require("core.log")
 local util = sl_require("core.util")
 sl_require("core.hooks")
 sl_require("shell.counters")
+local actions, hud
+if SL_DATA.events then
+    actions = sl_require("shell.actions")
+    hud = sl_require("shell.hud")
+end
 
 local function collect(roles, guids)
     if type(roles) == "string" then
@@ -15,22 +20,45 @@ end
 
 local function validate()
     local guids = {}
-    collect(SL_DATA.roles, guids)
+    if actions then
+        local roles = SL_DATA.roles
+        collect(roles.counters, guids)
+        collect(roles["marker.round"], guids)
+        collect(roles["zone.hand"], guids)
+        collect(roles["zone.deck"], guids)
+    else
+        collect(SL_DATA.roles, guids)
+    end
     for _, guid in ipairs(util.keys(guids)) do
         if not getObjectFromGUID(guid) then log.error("missing GUID: " .. guid) end
     end
 end
 
 local owns_save = _G.onSave == nil
-chain("onSave", ledger.serialize)
+local json = sl_require("core.json")
+chain("onSave", function()
+    local saved = ledger.serialize()
+    if not actions then return saved end
+    local record = json.decode(saved)
+    record.actions = actions.save()
+    return json.encode(record)
+end)
 chain("onLoad", function(saved)
     if owns_save and saved and saved ~= "" then
-        local ok, err = pcall(ledger.restore, saved)
+        local ok, err = pcall(function()
+            ledger.restore(saved)
+            local record = actions and json.decode(saved)
+            if record and record.actions then actions.restore(record.actions) end
+        end)
         if not ok then log.error(err) end
     end
     Wait.frames(function()
         local ok, err = pcall(validate)
         if not ok then log.error(err) end
+        if hud then
+            ok, err = pcall(hud.start)
+            if not ok then log.error(err) end
+        end
         broadcastToAll(log.summary(SL_BUILD))
     end, 3)
 end)

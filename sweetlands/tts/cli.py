@@ -9,7 +9,9 @@ from pathlib import Path
 from sweetlands import paths
 
 from .build import HELLO, build
-from .save import dump_save, iter_objects, load_save, script_sha256
+from .bundle import build_bundle
+from .save import dump_save, iter_objects, load_save, script_sha256, sha256
+from .sldata import build_sldata, generate_hooks, hook_specs, hud_xml
 
 SAVE = "SL-Auto.json"
 MANIFEST = "build-manifest.json"
@@ -18,6 +20,8 @@ THUMBNAIL = "SL-Auto.png"
 
 def input_locations(args, out):
     locations = {}
+    if args.hello:
+        locations["mode"] = "hello"
     for key in ("bundle", "xml", "hooks"):
         value = getattr(args, key)
         if value is not None:
@@ -37,28 +41,55 @@ def read_inputs(out, locations):
         "xml",
         "hooks",
         "name",
+        "mode",
     }:
         raise ValueError("invalid build input locations")
     if any(not isinstance(item, str) for item in locations.values()):
         raise ValueError("invalid build input value")
-    files = {key: out / value for key, value in locations.items() if key != "name"}
+    if locations.get("mode") not in {None, "hello"}:
+        raise ValueError("invalid build mode")
+    files = {
+        key: out / value
+        for key, value in locations.items()
+        if key not in {"name", "mode"}
+    }
     if "hooks" not in files:
         default = paths.private_dir() / "tts" / "hooks.json"
         if default.is_file():
             files["hooks"] = default
     tool = {}
-    bundle = HELLO
+    data = None
+    hello = locations.get("mode") == "hello"
+    if not hello and ("bundle" not in files or "xml" not in files):
+        data = build_sldata(paths.private_dir())
     if "bundle" in files:
         bundle = files["bundle"].read_bytes().decode("utf-8")
-    else:
+    elif hello:
+        bundle = HELLO
         tool["builtin_hello"] = True
+    else:
+        bundle = build_bundle(
+            data, {"build_id": "@BUILD_ID@", "ruleset_hash": data["ruleset_hash"]}
+        )
+        tool["builtin_automation"] = True
+    hooks = json.loads(files["hooks"].read_bytes()) if "hooks" in files else []
+    if tool.get("builtin_automation") and "hooks" not in locations:
+        expected = hook_specs(paths.private_dir(), data)
+        if "hooks" in files and hooks != expected:
+            raise ValueError(
+                "default hook bindings are stale; run sl-tts hooks generate"
+            )
+        hooks = expected
+    xml = None
+    if "xml" in files:
+        xml = files["xml"].read_bytes().decode("utf-8")
+    elif data is not None:
+        xml = hud_xml(data)
     inputs = {
         "expected_sha256": paths.private_config()["paths"]["source_save_sha256"],
         "global_appendix": bundle,
-        "xml_appendix": files["xml"].read_bytes().decode("utf-8")
-        if "xml" in files
-        else None,
-        "hooks": json.loads(files["hooks"].read_bytes()) if "hooks" in files else [],
+        "xml_appendix": xml,
+        "hooks": hooks,
         "save_name": locations.get("name", "SL-Auto"),
         "build_info": tool,
     }
@@ -113,6 +144,16 @@ def publish(out, artifacts):
 def run(args):
     source_file = paths.private_path("source_save")
     source = source_file.read_bytes()
+    if args.command == "hooks":
+        if sha256(source) != paths.private_config()["paths"]["source_save_sha256"]:
+            raise ValueError("source SHA-256 mismatch")
+        root = paths.private_dir()
+        hooks = generate_hooks(load_save(source), root, build_sldata(root))
+        publish(root / "tts", {"hooks.json": dump_save(hooks)})
+        print(
+            f"hooks OK  objects={len(hooks)}  functions={sum(len(h['wrap']) for h in hooks)}"
+        )
+        return
     if args.command == "inspect":
         for path, obj in iter_objects(load_save(source)):
             guid = obj.get("GUID", "")
@@ -166,10 +207,16 @@ def main(argv=None):
     parser = argparse.ArgumentParser(prog="sl-tts")
     commands = parser.add_subparsers(dest="command", required=True)
     builder = commands.add_parser("build")
-    for option in ("bundle", "xml", "hooks", "out"):
+    modes = builder.add_mutually_exclusive_group()
+    modes.add_argument("--bundle", type=Path)
+    modes.add_argument("--hello", action="store_true")
+    for option in ("xml", "hooks", "out"):
         builder.add_argument("--" + option, type=Path)
     builder.add_argument("--name", default="SL-Auto")
     commands.add_parser("verify").add_argument("--out", type=Path)
+    commands.add_parser("hooks").add_subparsers(
+        dest="operation", required=True
+    ).add_parser("generate")
     inspect = commands.add_parser("inspect")
     inspect.add_argument(
         "--scripts", action="store_true", help="only list objects containing Lua"
