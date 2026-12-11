@@ -3,6 +3,7 @@ name = "sweetlands"
 version = "0.1.0"
 requires-python = ">=3.12,<3.13"
 dependencies = [
+    "gymnasium>=1.4.0",
     "numpy>=2.5.5",
     "pillow>=13.0.0",
     "pydantic>=2.14.4",
@@ -15,9 +16,12 @@ sl-bridge = "sweetlands.tts.bridge:main"
 sl-extract = "sweetlands.extract.cli:main"
 sl-data = "sweetlands.ruleset.cli:main"
 sl-review = "sweetlands.review.cli:main"
+sl-eval = "sweetlands.eval.cli:main"
+sl-fuzz = "sweetlands.eval.fuzz:main"
 
 [dependency-groups]
 dev = [
+    "hypothesis>=6.173.0",
     "lupa>=2.8",
     "pytest",
     "ruff",
