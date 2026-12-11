@@ -197,8 +197,10 @@ def test_filtered_search_and_shuffle_replay(mode):
     assert g.state_hash() != peer.state_hash()
     effect(g, op="search_cards", n=3, color="violet", icon="spot")
     if mode == "choose":
+        g.state.deck_top[0] = g.spec.index["cards"]["b"]
         assert keys(g) == {("procedure", "search", "a"), ("procedure", "search", "b")}
         act(g, "procedure", "search", "b")
+        assert g.state.deck_top[0] == -1
         act(g, "procedure", "search", "a")
     else:
         assert set(dict(g.chance_outcomes()).values()) == {0.25}

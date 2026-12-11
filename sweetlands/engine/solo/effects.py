@@ -308,6 +308,8 @@ class SoloEffects:
             case "search":
                 effect, left = args
                 i = spec.index["cards"][value]
+                if s.deck_top[0] == i:
+                    s.deck_top[0] = -1
                 s.draw_pile[i] -= 1
                 s.hand[0, i] += 1
                 self.search_next(effect, left - 1, ())
