@@ -60,10 +60,12 @@ local function clock()
     for _, row in ipairs(SL.ledger.tail()) do
         if row.round == r and row.color == color and row.kind == "action" then return r, "action" end
     end
-    if r == 1 and cfg.setup_flag and _G[cfg.setup_flag] and color and data and cfg.support_snaps then
+    if cfg.setup_flag and _G[cfg.setup_flag] and color and data and cfg.support_snaps then
         local panel = getObjectFromGUID(data.support_board)
         local token = getObjectFromGUID(data.seats[color].support_marker)
-        if panel and token_column(panel, token, panel.getSnapPoints()) == -1 then return r, "setup" end
+        local column = panel and token_column(panel, token, panel.getSnapPoints())
+        if column == -1 and r == 1 then return r, "setup" end
+        if column and column >= 0 then return r, "income" end
     end
     return r, nil
 end
