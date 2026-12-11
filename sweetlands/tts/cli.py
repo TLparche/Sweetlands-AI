@@ -13,6 +13,7 @@ from .build import HELLO, build
 from .bundle import build_bundle
 from .save import dump_save, iter_objects, load_save, script_sha256, sha256
 from .sldata import build_sldata, generate_hooks, hook_specs, hud_xml
+from .sldata_board import generate_board_map
 
 SAVE = "SL-Auto.json"
 MANIFEST = "build-manifest.json"
@@ -145,6 +146,13 @@ def publish(out, artifacts):
 def run(args):
     source_file = paths.private_path("source_save")
     source = source_file.read_bytes()
+    if args.command == "board-map":
+        if sha256(source) != paths.private_config()["paths"]["source_save_sha256"]:
+            raise ValueError("source SHA-256 mismatch")
+        root = paths.private_dir()
+        mapping = generate_board_map(root, load_save(source))
+        publish(root / "tts", {"board-map.json": dump_save(mapping)})
+        return
     if args.command == "hooks":
         if sha256(source) != paths.private_config()["paths"]["source_save_sha256"]:
             raise ValueError("source SHA-256 mismatch")
@@ -215,6 +223,7 @@ def main(argv=None):
         builder.add_argument("--" + option, type=Path)
     builder.add_argument("--name", default="SL-Auto")
     commands.add_parser("verify").add_argument("--out", type=Path)
+    commands.add_parser("board-map")
     commands.add_parser("hooks").add_subparsers(
         dest="operation", required=True
     ).add_parser("generate")

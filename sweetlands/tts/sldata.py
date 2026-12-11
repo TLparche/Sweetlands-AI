@@ -6,6 +6,7 @@ from sweetlands.ruleset import load_ruleset, ruleset_hash
 from sweetlands.ruleset.stage import effective_dir
 
 from .build import plan_hooks
+from .sldata_board import board_data, board_hud
 
 
 def action_map(root):
@@ -62,6 +63,7 @@ def build_sldata(root):
     for kind, name in mapping["score_counters"].items():
         labels["points." + name] = labels.get(kind, kind)
     return {
+        **board_data(root, rules),
         "roles": roles,
         "spaces": spaces,
         "events": events,
@@ -177,5 +179,6 @@ def hud_xml(data):
             box, prefix, "undo", "Undo · 마지막 카운터 변경 취소", preferredHeight="30"
         )
         line(box, prefix, "undo_note", 24, text="카드와 보드 이동은 직접 되돌려 주세요")
+        board_hud(panel, box, prefix, data)
         panels.append(ET.tostring(panel, encoding="unicode"))
     return "\n" + "\n".join(panels)
