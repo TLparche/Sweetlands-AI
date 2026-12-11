@@ -310,7 +310,9 @@ class Game(Interpreter):
             if (
                 rule.enabled
                 and self.condition(p, rule.cond)
-                and self.can_pay(p, [rule.effect])
+                and self.can_pay(
+                    p, rule.cost if rule.cost is not None else [rule.effect]
+                )
             ):
                 yield ("convert", rule.id)
 
@@ -519,7 +521,11 @@ class Game(Interpreter):
         if kind == "convert":
             self.schedule(replace(f, free_used=f.free_used + 1))
             rule = self.rules.conversions[spec.index["conversions"][args[0]]]
-            self._bill(p, [rule.effect])
+            if rule.cost is None:
+                self._bill(p, [rule.effect])
+            else:
+                self.effects(p, [rule.effect])
+                self._bill(p, rule.cost)
             return
         if kind == "stop":
             return

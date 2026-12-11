@@ -6,11 +6,11 @@ from pydantic import Field, model_validator
 
 from .dsl import (
     Condition,
-    Effect,
     Id,
     Model,
     Natural,
     Positive,
+    Program,
     Text,
     Trigger,
     links,
@@ -48,51 +48,61 @@ class Selector(Item):
     building: Id | None = links("buildings", default=None)
     space: Id | None = links("spaces", default=None)
     card: Id | None = links("cards", default=None)
+    terrain: Id | None = links("terrain_types", default=None)
+    color: Id | None = None
+    flag: Id | None = None
 
 
 class Ability(Model):
     trigger: Trigger
-    effect: Effect
+    effect: Program
     cond: Condition | None = None
     requires_building: Id | None = links("buildings", default=None)
     review: Review | None = None
 
 
 class Slot(Item):
-    cost: list[Effect]
-    rewards: list[Effect] = Field(default_factory=list)
+    cost: list[Program]
+    rewards: list[Program] = Field(default_factory=list)
 
 
 class Space(Item):
     slots: list[Slot] = Field(min_length=1)
-    cost: list[Effect] = Field(default_factory=list)
-    rewards: list[Effect]
+    cost: list[Program] = Field(default_factory=list)
+    rewards: list[Program]
     opens_round: Positive | None = None
+    build_surcharge: dict[Id, Positive] | None = links("resources", default=None)
 
 
 class Building(Item):
     category: Id
     supply: Positive | None = None
-    cost: list[Effect] | None = None
+    cost: list[Program] | None = None
     abilities: list[Ability] = Field(default_factory=list)
+    row_cost: Literal[True] | None = None
 
 
 class TrackLevel(Item):
     position: Natural
-    rewards: list[Effect]
+    rewards: list[Program]
+    marker: Natural | None = None
+    gate: Condition | None = None
+    icons: Positive | None = None
 
 
 class Track(Item):
     group: Id | None = None
     levels: list[TrackLevel] = unordered()
-    overflow: list[Effect] = Field(default_factory=list)
-    final_entry_cost: list[Effect] = Field(default_factory=list)
+    overflow: list[Program] = Field(default_factory=list)
+    final_entry_cost: list[Program] = Field(default_factory=list)
+    bands: list[Natural] | None = None
 
 
 class BoardRow(Item):
     building: Id = links("buildings")
     pick: Literal["ordered", "any"] = "ordered"
     slots: list[Slot]
+    requires: Condition | None = None
 
 
 class Board(Item):
@@ -119,7 +129,7 @@ class Card(Tile):
     card_id: Id = Field(alias="CardID")
     color: Id
     icons: list[Id] = unordered()
-    cost: list[Effect]
+    cost: list[Program]
 
 
 class Block(Model):
@@ -139,15 +149,56 @@ class Hex(Item):
     x: int
     y: int
     terrain: Id = links("terrain_types")
-    bonus: list[Effect] = Field(default_factory=list)
+    bonus: list[Program] = Field(default_factory=list)
 
 
 class MapSide(Item):
     hexes: list[Hex] = unordered()
+    geometry_id: Id | None = None
+    capitals: list[tuple[int, int]] | None = None
+    capital_rewards: list[Program] | None = None
+    draw_zones: list[tuple[int, int]] | None = None
+    ports: list[list[Id]] | None = None
 
 
 class Map(Item):
     sides: list[MapSide] = unordered(min_length=1)
+
+
+class TileFace(Model):
+    terrain: Id = links("terrain_types")
+    rewards: list[Program]
+    supply: Positive | None = None
+
+
+class RabbitSlot(Model):
+    position: Natural
+    rewards: list[Program]
+
+
+class CardPrice(Model):
+    base: Natural
+    icon: Id
+    discount: Positive
+
+
+class SoloRules(Model):
+    score: Id = links("score_kinds")
+    money: Id = links("resources")
+    wood: Id = links("resources")
+    iron: Id = links("resources")
+    food: Id = links("tracks")
+    industry: Id = links("tracks")
+    columns: dict[Id, Id]
+    wild: Id
+    capacity: Positive
+    install_price: Natural
+    prices: dict[Id, CardPrice] = links("cards")
+    faces: list[TileFace]
+    rabbits: list[RabbitSlot]
+    rabbit_overflow: list[Program]
+    support: list[list[Id]]
+    city_kinds: Positive
 
 
 class Rounds(Item):
@@ -163,6 +214,7 @@ class Rounds(Item):
     reveals: dict[Positive, Natural] = Field(default_factory=dict)
     solo_thresholds_exclusive: list[Natural] = unordered(default_factory=list)
     support_draws: dict[Id, Natural] = Field(default_factory=dict)
+    solo: SoloRules | None = None
 
     @model_validator(mode="after")
     def check_schedule(self) -> Self:
@@ -179,9 +231,10 @@ class Rounds(Item):
 
 class Rule(Item):
     trigger: Trigger
-    effect: Effect
+    effect: Program
     cond: Condition | None = None
     enabled: bool = True
+    cost: list[Program] | None = None
 
 
 class Ruleset(Model):

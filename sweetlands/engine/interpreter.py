@@ -70,6 +70,9 @@ class Interpreter:
                 return s.round == cond.number
             case dsl.Players():
                 return self.players == cond.number
+            case dsl.Junction():
+                combine = all if cond.test == "all" else any
+                return combine(self.condition(p, c) for c in cond.conditions)
             case _:
                 raise TypeError(f"unknown condition {cond!r}")
 
@@ -187,7 +190,7 @@ class Interpreter:
                 kinds = tuple(e.types) if e.op == "place_terrain" else ()
                 self.schedule(Frame(e.op.upper(), p, kinds, e.max, e.min))
             case "build":
-                self.schedule(Frame("BUILD", p, tuple(e.kinds), e.max))
+                self.schedule(Frame("BUILD", p, tuple(e.kinds), e.max, e.min or 0))
             case "track":
                 n = self.amount(p, e.steps)
                 if n:
@@ -210,12 +213,16 @@ class Interpreter:
                         if total == min(totals.values())
                     ]
                     if len(lowest) != 1:
-                        self.execute(p, e.unresolved)
+                        if e.unresolved:
+                            self.execute(p, e.unresolved)
+                        else:
+                            self.procedure.special(self, p, e)
                         return
                     group = lowest[0]
                 keys = tuple(t.id for t in tracks if t.group == group)
                 if not keys:
-                    self.execute(p, e.unresolved)
+                    if e.unresolved:
+                        self.execute(p, e.unresolved)
                 else:
                     self.schedule(Frame("TRACK", p, keys, e.steps, e.steps))
             case "collect":
@@ -252,7 +259,16 @@ class Interpreter:
                     return
                 values = s.modifiers[p]
                 values[e.target] = values.get(e.target, 0) + self.quantity(p, e.delta)
-            case "manual" | "move_support":
+            case (
+                "manual"
+                | "move_support"
+                | "take_tech"
+                | "install_card"
+                | "industry"
+                | "activate_marker"
+                | "first_then"
+                | "mixed_placement"
+            ):
                 self.procedure.special(self, p, e)
             case _:
                 self.unresolved(p, e.op, e.op)

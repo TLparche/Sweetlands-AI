@@ -3,8 +3,18 @@ from collections import Counter, defaultdict
 
 from sweetlands.paths import PrivateDataMissing, private_dir
 
-from .dsl import EffectNode, Manual, Model, Round
-from .models import Block, Card, Character, Item, MapSide, Review, Space, Track
+from .dsl import AllocateSteps, EffectNode, Industry, Manual, Model, Round
+from .models import (
+    Block,
+    Card,
+    Character,
+    Item,
+    MapSide,
+    Review,
+    Selector,
+    Space,
+    Track,
+)
 from .storage import expected_counts, load_ruleset, ruleset_hash
 
 
@@ -60,6 +70,20 @@ def validate(directory, *, allow_draft=False):
     slots = {space.id: {slot.id for slot in space.slots} for space in ruleset.spaces}
     colors = set(ruleset.meta.color_tags.values())
     icons = {icon for values in ruleset.meta.icon_tags.values() for icon in values}
+    solo = ruleset.rounds.solo
+    if solo:
+        if set(solo.columns.values()) - colors or solo.wild not in colors:
+            errors.append("rounds.solo.columns: unknown card color")
+        if any(price.icon not in icons for price in solo.prices.values()):
+            errors.append("rounds.solo.prices: unknown discount icon")
+        layout = Counter(k for row in solo.support for k in row)
+        pool = Counter(t.category for t in ruleset.support_tiles if t.enabled)
+        if layout != Counter(ruleset.rounds.support_draws) or layout - pool:
+            errors.append("rounds.solo.support: tile supply and layout disagree")
+        if len(solo.support) < 3:
+            errors.append("rounds.solo.support: no open destination after blocking")
+        if {x.terrain for x in solo.faces} != ids["terrain_types"]:
+            errors.append("rounds.solo.faces: missing terrain face")
 
     def visit(value, path):
         if isinstance(value, (list, tuple)):
@@ -95,6 +119,47 @@ def validate(directory, *, allow_draft=False):
                 (h.x, h.y) for h in value.hexes
             ):
                 errors.append(f"{path}: duplicate hex coordinates")
+            if isinstance(value, MapSide):
+                keys = {h.id for h in value.hexes}
+                if any(not group or set(group) - keys for group in value.ports or []):
+                    errors.append(f"{path}: invalid port cells")
+                coords = [(h.x, h.y) for h in value.hexes]
+                if _duplicates(
+                    coords + list(value.capitals or []) + list(value.draw_zones or [])
+                ):
+                    errors.append(f"{path}: overlapping printed areas")
+            if (
+                isinstance(value, Selector)
+                and value.color
+                and value.color not in colors
+            ):
+                errors.append(f"{path}: unknown selector color")
+            if (
+                isinstance(value, Industry)
+                and solo
+                and value.group
+                and value.group not in solo.columns
+            ):
+                errors.append(f"{path}: unknown industry column")
+            if (
+                isinstance(value, AllocateSteps)
+                and not value.unresolved
+                and isinstance(value.group, str)
+                and not any(
+                    t.id in value.tracks and t.group == value.group
+                    for t in ruleset.tracks
+                )
+            ):
+                errors.append(f"{path}: unknown allocation group")
+            if (
+                isinstance(value, Track)
+                and value.bands is not None
+                and (
+                    sorted(set(value.bands)) != value.bands
+                    or set(value.bands) - {lv.position for lv in value.levels}
+                )
+            ):
+                errors.append(f"{path}: invalid scoring bands")
             if isinstance(value, Card) and (
                 value.color not in colors or set(value.icons) - icons
             ):
