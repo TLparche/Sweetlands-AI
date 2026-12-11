@@ -1,7 +1,10 @@
 from xml.etree import ElementTree as ET
 
+from pydantic import TypeAdapter
+
 from sweetlands.extract.inventory import read_json
 
+from .build import Hook
 from .save import iter_objects
 
 
@@ -58,16 +61,32 @@ def effect(obj):
     return obj.model_dump(mode="json", by_alias=True, exclude_none=True)
 
 
+def check_income_hooks(data, hooks):
+    available = TypeAdapter(list[Hook]).validate_python(hooks)
+    for hook in data["round_tools"]["hooks"]:
+        target = hook["match"]
+        if not any(
+            other.match.script_sha256 == target["script_sha256"]
+            and other.match.guid in (None, target["guid"])
+            and hook["wrap"].items() <= other.wrap.items()
+            for other in available
+        ):
+            raise ValueError("missing income button hook; regenerate the selected hooks")
+
+
 def round_data(root, rules, roles):
     path = root / "tts/round-bindings.json"
     config = read_json(path) if path.is_file() else {}
     physical = read_json(root / "tts/track-map.json") if config else {}
     inventory = read_json(root / "inventory/objects.json")["objects"] if config else []
     by_guid = {o["guid"]: o for o in inventory}
-    hooks, owners, characters = [], {}, {}
+    hooks, owners, characters, unbound = [], {}, {}, {}
     for role, ids in roles.items():
-        if role.startswith("board.income.") and config:
+        if role.startswith("board.income."):
             color = role.split(".")[-1].capitalize()
+            if not config:
+                unbound[color] = True
+                continue
             for guid in ids:
                 owners[guid] = color
                 hooks.append(
@@ -141,6 +160,7 @@ def round_data(root, rules, roles):
             "sources": sources,
             "characters": characters,
             "owners": owners,
+            "unbound": unbound,
             "hooks": hooks,
             "selectors": {
                 s.id: {"metric": s.metric, "resource": s.resource}

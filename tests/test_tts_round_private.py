@@ -55,7 +55,10 @@ def test_effective_round_bundle_physical_references_and_verify(tmp_path):
         if "round.income" in hook["wrap"].values()
     }
     hook_file = tmp_path / "hooks.json"
-    hook_file.write_bytes(dump_save(hooks))
     out = tmp_path / "out"
+    hook_file.write_bytes(dump_save([h for h in hooks if h not in config["hooks"]]))
+    assert cli.main(["build", "--out", str(out), "--hooks", str(hook_file)]) == 1
+    assert not out.exists()
+    hook_file.write_bytes(dump_save(hooks))
     assert cli.main(["build", "--out", str(out), "--hooks", str(hook_file)]) == 0
     assert cli.main(["verify", "--out", str(out)]) == 0

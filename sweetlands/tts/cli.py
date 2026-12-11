@@ -13,7 +13,7 @@ from .build import HELLO, build
 from .bundle import build_bundle
 from .save import dump_save, iter_objects, load_save, script_sha256, sha256
 from .sldata import build_sldata, generate_hooks, hook_specs, hud_xml
-from .sldata_round import generate_track_map
+from .sldata_round import check_income_hooks, generate_track_map
 
 SAVE = "SL-Auto.json"
 MANIFEST = "build-manifest.json"
@@ -75,6 +75,8 @@ def read_inputs(out, locations):
         )
         tool["builtin_automation"] = True
     hooks = json.loads(files["hooks"].read_bytes()) if "hooks" in files else []
+    if tool.get("builtin_automation") and "hooks" in locations:
+        check_income_hooks(data, hooks)
     if tool.get("builtin_automation") and "hooks" not in locations:
         expected = hook_specs(paths.private_dir(), data)
         if "hooks" in files and hooks != expected:

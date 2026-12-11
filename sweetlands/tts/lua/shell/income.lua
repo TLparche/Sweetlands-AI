@@ -71,6 +71,10 @@ local function context(color, r)
 end
 
 function income.run(color)
+    if data.unbound and data.unbound[color] then
+        actions.warn(color, "연결되지 않은 수입 버튼입니다. 원본 보드에서 수입을 처리하세요")
+        return
+    end
     local r = actions.round()
     if not r then actions.warn(color, "라운드 마커 위치를 확인하세요"); return end
     local rounds = income.history[color] or {}
