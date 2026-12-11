@@ -50,11 +50,18 @@ class FloorDiv(Model):
     floor_div: Annotated[tuple[Quantity, Positive], Field(strict=False)]
 
 
+class Subtract(Model):
+    sub: Annotated[tuple[Quantity, Quantity], Field(strict=False)]
+
+
 def _constant(value):
     if isinstance(value, int):
         return value
     if isinstance(value, (Count, Level)):
         return None
+    if isinstance(value, Subtract):
+        left, right = map(_constant, value.sub)
+        return None if left is None or right is None else max(0, left - right)
     if isinstance(value, FloorDiv):
         numerator, divisor = value.floor_div
         n = _constant(numerator)
@@ -76,9 +83,9 @@ def _nonnegative(value):
     return value
 
 
-type Quantity = int | Count | Level | Multiply | Minimum | Maximum | FloorDiv
+type Quantity = int | Count | Level | Multiply | Minimum | Maximum | FloorDiv | Subtract
 type Amount = Annotated[
-    Natural | Count | Level | Multiply | Minimum | Maximum | FloorDiv,
+    Natural | Count | Level | Multiply | Minimum | Maximum | FloorDiv | Subtract,
     AfterValidator(_nonnegative),
 ]
 
@@ -332,6 +339,35 @@ class MixedPlacement(EffectNode):
     road: Road
 
 
+class PayIncome(Resources):
+    op: Literal["pay_income"]
+
+
+class BuildOn(Build):
+    op: Literal["build_on"]
+    terrain: Id = links("terrain_types")
+
+
+class OptionalRepeat(EffectNode):
+    op: Literal["optional_repeat"]
+    max: Amount
+    cost: list[Program] = Field(default_factory=list)
+    effect: Program
+
+
+class SearchCards(EffectNode):
+    op: Literal["search_cards"]
+    n: Positive
+    color: Id | None = None
+    icon: Id | None = None
+
+    @model_validator(mode="after")
+    def require_filter(self) -> Self:
+        if not (self.color or self.icon):
+            raise ValueError("card search requires a color or icon")
+        return self
+
+
 type Effect = Annotated[
     Resources
     | Points
@@ -358,7 +394,15 @@ type Effect = Annotated[
 
 
 type ProcedureEffect = Annotated[
-    Acquisition | Industry | ActivateMarker | FirstThen | MixedPlacement,
+    Acquisition
+    | Industry
+    | ActivateMarker
+    | FirstThen
+    | MixedPlacement
+    | PayIncome
+    | BuildOn
+    | OptionalRepeat
+    | SearchCards,
     Field(discriminator="op"),
 ]
 type Program = Effect | ProcedureEffect

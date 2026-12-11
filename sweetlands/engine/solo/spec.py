@@ -86,7 +86,26 @@ class SoloSpec(GameSpec):
             ("marker", "0"),
             ("marker", "1"),
         ]
-        super().__init__(ruleset, topology, procedure_actions=sorted(actions))
+        card_actions = [
+            ("accept",),
+            ("shuffle_empty",),
+            *(("search", c.id) for c in ruleset.cards),
+            *(
+                ("ability", str(i))
+                for i in range(
+                    max(
+                        (
+                            sum(a.trigger == "immediate" for a in c.abilities)
+                            for c in ruleset.cards
+                        ),
+                        default=0,
+                    )
+                )
+            ),
+        ]
+        super().__init__(
+            ruleset, topology, procedure_actions=sorted(actions) + sorted(card_actions)
+        )
         self.settings = self.rules.rounds.solo
         self.side = self.rules.maps[0].sides[0]
         self.capitals = frozenset(self.hexes[k] for k in capitals)
@@ -172,11 +191,12 @@ class SoloState(State):
         "pass_icons",
         "breakdown",
     )
-    arrays = State.arrays + extra
-    __slots__ = extra
+    arrays = State.arrays + extra + ("deck_top",)
+    __slots__ = extra + ("deck_top",)
 
     def __init__(self, spec, players, seed):
         super().__init__(spec, players, seed)
+        self.deck_top = np.array([-1], dtype=np.int32)
         self.flipped = np.zeros(len(spec.hexes), dtype=bool)
         self.eligible = self.flipped.copy()
         self.face = np.full(len(spec.hexes), -1, dtype=np.int32)

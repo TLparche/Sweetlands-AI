@@ -9,10 +9,11 @@ from sweetlands.ruleset import dsl
 from .board import BoardActions
 from .effects import SoloEffects
 from .procedure import SoloProcedure, decision, stage
+from .search import CardSearch
 from .spec import SoloSpec
 
 
-class SoloGame(SoloEffects, BoardActions, Game):
+class SoloGame(SoloEffects, CardSearch, BoardActions, Game):
     __slots__ = ()
 
     def __init__(self, ruleset, seed, *, geometry=None, character=None, procedure=None):
@@ -157,27 +158,30 @@ class SoloGame(SoloEffects, BoardActions, Game):
         return True
 
     def _price(self, i):
-        s, cfg = self.state, self.spec.settings
+        cfg = self.spec.settings
         card = self.rules.cards[i]
         quote = cfg.prices.get(card.id)
         amount = None
-        if quote:
-            tags = self.rules.characters[s.characters[0]].icons.count(quote.icon)
-            tags += sum(
-                self.spec.card_icons[j].get(quote.icon, 0) * int(s.tableau[0, j])
-                for j in np.flatnonzero(s.tableau[0])
-            )
-            amount = quote.base - tags * quote.discount
-        elif (
+        if (
             len(card.cost) == 1
             and card.cost[0].op == "pay"
             and set(card.cost[0].res) == {cfg.money}
+            and (not quote or not isinstance(card.cost[0].res[cfg.money], int))
         ):
             amount = self.amount(0, card.cost[0].res[cfg.money])
+        elif quote:
+            amount = quote.base - self.owned_icons(0, quote.icon) * quote.discount
         if amount is None:
             return card.cost
         amount = max(0, amount + self.modifier(0, "play_card.gold_cost"))
         return [dsl.Resources(op="pay", res={cfg.money: amount})]
+
+    def owned_icons(self, p, icon):
+        s = self.state
+        return self.rules.characters[s.characters[p]].icons.count(icon) + sum(
+            self.spec.card_icons[i].get(icon, 0) * int(s.tableau[p, i])
+            for i in np.flatnonzero(s.tableau[p])
+        )
 
     def _space_cost(self, space, slot, disc):
         fees = space.build_surcharge
@@ -226,8 +230,11 @@ class SoloGame(SoloEffects, BoardActions, Game):
     def _space_possible(self, space):
         s, spec = self.state, self.spec
         for e in space.rewards:
-            if e.op == "build":
-                if not np.any((s.flipped | spec.capital_mask) & (s.buildings[0] < 0)):
+            if e.op in ("build", "build_on"):
+                sites = (s.flipped | spec.capital_mask) & (s.buildings[0] < 0)
+                if e.op == "build_on":
+                    sites &= s.terrain[0] == spec.index["terrain_types"][e.terrain]
+                if not np.any(sites):
                     return False
                 cost = list(space.cost)
                 if space.build_surcharge and not self.procedure.surcharge_each:
@@ -263,10 +270,16 @@ class SoloGame(SoloEffects, BoardActions, Game):
                     ):
                         yield ("terrain", spec.topology.cells[h][0], terrain)
         elif f.kind == "BUILD":
-            space, *kinds = f.params
+            space, terrain, *kinds = f.params
             for k in kinds:
                 if self._slots_for(k, space):
                     for h, i in self.spec.hexes.items():
+                        if (
+                            terrain is not None
+                            and self.state.terrain[f.player, i]
+                            != self.spec.index["terrain_types"][terrain]
+                        ):
+                            continue
                         if self.procedure.placement_allowed(
                             self, f.player, "build", i, k
                         ):
@@ -342,6 +355,12 @@ class SoloGame(SoloEffects, BoardActions, Game):
         s, spec = self.state, self.spec
         f = s.stack[-1]
         kind, *args = key
+        if f.kind == "PROCEDURE_CHANCE":
+            s.stack.pop()
+            self.take_search_chance(f, key)
+            return
+        if f.kind == "CARD_CHANCE":
+            s.deck_top[0] = -1
         if f.kind == "PROCEDURE_CHOICE":
             return super()._take(key)
         if kind == "convert":
@@ -386,7 +405,7 @@ class SoloGame(SoloEffects, BoardActions, Game):
                     Frame("OCCUPY", 0, (i,)),
                     *(
                         stage("build_space", e, space.id)
-                        if e.op == "build"
+                        if e.op in ("build", "build_on")
                         else Frame("EFFECT", 0, (e,))
                         for e in (*space.rewards, *slot.rewards)
                     ),

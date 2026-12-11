@@ -21,7 +21,7 @@ def decision(name, *args):
 class SoloProcedure(Procedure):
     free_limit: int | None = None
     character: str | None = None
-    card_effects: str = "skip"
+    card_effects: str = "apply"
     surcharge_each: bool = False
     pay_bonus_build: bool = False
     cap_city_score: bool = True
@@ -35,8 +35,11 @@ class SoloProcedure(Procedure):
     pool_final_resources: bool = False
     income_cap: int | None = None
     direct_install_is_play: bool = False
+    card_search: str = "choose"
 
     def __post_init__(self):
+        if self.card_search not in ("choose", "reveal"):
+            raise ValueError("unknown card search mode")
         if any(
             n is not None and n < 0
             for n in (self.free_limit, self.income_cap, self.rabbit_points)
@@ -203,22 +206,32 @@ class SoloProcedure(Procedure):
         s, spec = game.state, game.spec
         ix, metric = spec.index, selector.metric
         match metric:
-            case "placed_terrain":
+            case "placed_terrain" | "flipped_terrain":
+                terrain = (
+                    s.terrain[p, s.flipped]
+                    if metric == "flipped_terrain"
+                    else s.terrain[p]
+                )
                 if selector.terrain:
                     return int(
                         np.count_nonzero(
-                            s.terrain[p] == ix["terrain_types"][selector.terrain]
+                            terrain == ix["terrain_types"][selector.terrain]
                         )
                     )
-                return int(np.count_nonzero(s.terrain[p] >= 0))
+                return int(np.count_nonzero(terrain >= 0))
             case "placed_buildings":
+                buildings = s.buildings[p]
+                if selector.terrain:
+                    buildings = buildings[
+                        s.terrain[p] == ix["terrain_types"][selector.terrain]
+                    ]
                 if selector.building:
                     return int(
                         np.count_nonzero(
-                            s.buildings[p] == ix["buildings"][selector.building]
+                            buildings == ix["buildings"][selector.building]
                         )
                     )
-                return int(np.count_nonzero(s.buildings[p] >= 0))
+                return int(np.count_nonzero(buildings >= 0))
             case "income" | "holding":
                 values = s.income if metric == "income" else s.resources
                 if (
@@ -278,6 +291,8 @@ class SoloProcedure(Procedure):
                     if (not selector.color or game.rules.cards[i].color in colors)
                     and (not selector.icon or selector.icon in spec.card_icons[i])
                 )
+            case "owned_icons":
+                return game.owned_icons(p, selector.icon)
             case "automated_cards":
                 return int(np.count_nonzero(s.installed >= 0))
             case "smallest_automated_column":

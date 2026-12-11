@@ -12,7 +12,7 @@ from .state import Frame
 CHANCE = -1
 TERMINAL = -2
 _PLACEMENTS = {"PLACE_TERRAIN", "PLACE_ROAD", "BUILD"}
-_CHANCE = {"CARD_CHANCE", "BLOCK_CHANCE"}
+_CHANCE = {"CARD_CHANCE", "BLOCK_CHANCE", "PROCEDURE_CHANCE"}
 
 
 class Game(Interpreter):
@@ -140,6 +140,7 @@ class Game(Interpreter):
                     | "CARD_CHANCE"
                     | "BLOCK_CHANCE"
                     | "PROCEDURE_CHOICE"
+                    | "PROCEDURE_CHANCE"
                 ):
                     return
                 case (

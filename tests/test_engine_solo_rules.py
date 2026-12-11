@@ -361,7 +361,7 @@ def test_markers_barriers_icons_and_first_arrival(spec):
 
 
 def test_tie_is_one_group_then_tech_flip_and_card_skip(spec):
-    g = game(spec)
+    g = game(spec, SoloProcedure(card_effects="skip"))
     effect(
         g,
         op="allocate_steps",

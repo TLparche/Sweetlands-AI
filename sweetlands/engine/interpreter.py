@@ -44,6 +44,8 @@ class Interpreter:
                 return max(self.quantity(p, v) for v in values)
             case dsl.FloorDiv(floor_div=(num, den)):
                 return self.quantity(p, num) // den
+            case dsl.Subtract(sub=(left, right)):
+                return max(0, self.quantity(p, left) - self.quantity(p, right))
             case _:
                 raise TypeError(f"unknown quantity {expr!r}")
 
@@ -138,16 +140,19 @@ class Interpreter:
     def execute(self, p, e):
         s, idx = self.state, self.spec.index
         match e.op:
-            case "gain" | "pay" | "gain_income":
-                row = (s.income if e.op == "gain_income" else s.resources)[p]
+            case "gain" | "pay" | "gain_income" | "pay_income":
+                row = (
+                    s.income if e.op in ("gain_income", "pay_income") else s.resources
+                )[p]
+                paying = e.op in ("pay", "pay_income")
                 changes = [
                     (idx["resources"][key], self.amount(p, q))
                     for key, q in e.res.items()
                 ]
-                if e.op == "pay" and any(row[i] < q for i, q in changes):
+                if paying and any(row[i] < q for i, q in changes):
                     raise Unavailable("insufficient resources")
                 for i, q in changes:
-                    row[i] += -q if e.op == "pay" else q
+                    row[i] += -q if paying else q
             case "points":
                 s.points[p, idx["score_kinds"][e.kind]] += self.quantity(p, e.q)
             case "diamond":
@@ -268,6 +273,9 @@ class Interpreter:
                 | "activate_marker"
                 | "first_then"
                 | "mixed_placement"
+                | "optional_repeat"
+                | "search_cards"
+                | "build_on"
             ):
                 self.procedure.special(self, p, e)
             case _:
