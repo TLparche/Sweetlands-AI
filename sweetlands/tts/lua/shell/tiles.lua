@@ -51,4 +51,3 @@ function tiles.drop(color, snapshot, kind, id)
     end
 end
 return tiles
-

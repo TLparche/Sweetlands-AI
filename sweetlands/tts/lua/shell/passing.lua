@@ -323,4 +323,3 @@ function passing.render(color, prefix, set)
     set(prefix .. "confirm","interactable",current ~= nil)
 end
 return passing
-

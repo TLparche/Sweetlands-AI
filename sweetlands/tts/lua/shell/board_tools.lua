@@ -32,4 +32,3 @@ end
 
 SL.board_tools = tools
 return tools
-

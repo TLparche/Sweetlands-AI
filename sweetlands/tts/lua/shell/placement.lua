@@ -109,6 +109,7 @@ local function mark(color, item)
         local ids = placement.legal(graph, board.read(color), item, placement.selection(item))
         for _, id in ipairs(util.keys(ids)) do table.insert(points,graph.points[group][id]) end
     end
+    local map_guid = map.getGUID()
     local lines = map.getVectorLines()
     for _, p in ipairs(points) do
         lines[#lines+1] = {color={0.2,1,0.4}, thickness=0.035,
@@ -116,7 +117,9 @@ local function mark(color, item)
     end
     map.setVectorLines(lines)
     Wait.time(function()
-        local current = map.getVectorLines()
+        local target = getObjectFromGUID(map_guid)
+        if not target then return end
+        local current = target.getVectorLines()
         for i = #current, 1, -1 do
             local line = current[i]
             local a = line and line.points and line.points[1]
@@ -131,7 +134,7 @@ local function mark(color, item)
                 end
             end
         end
-        map.setVectorLines(current)
+        target.setVectorLines(current)
     end, 6)
     return #points
 end
@@ -317,4 +320,3 @@ chain("onObjectDrop", function(player, obj)
     end, 3, settled)
 end)
 return placement
-

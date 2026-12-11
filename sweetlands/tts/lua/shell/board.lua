@@ -21,7 +21,7 @@ function board.piece(obj)
     if obj.getCustomObject then
         local custom = obj.getCustomObject()
         if custom then
-            local piece = data.assets[custom.image or custom.mesh]
+            local piece = data.assets[custom.image] or data.assets[custom.mesh]
             if piece then return piece end
         end
     end
@@ -123,4 +123,3 @@ if data.calculator then
     end)
 end
 return board
-
