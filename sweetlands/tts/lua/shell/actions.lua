@@ -100,6 +100,10 @@ function actions.pre(space_id, slot_id, color)
     local space, slot = resolve(space_id, slot_id, color)
     if not slot then return true end
     actions.warnings[color] = ""
+    if actions.blocked and actions.blocked(space_id, slot_id) then
+        warn(color, "봉쇄된 행동 칸 · " .. (SL_DATA.labels[space_id] or space_id) .. " " .. slot_id)
+        return false
+    end
     if not affordable(color, costs(space, slot).deltas) then return false end
     local required = 0
     for _, list in ipairs({space.cost, slot.cost}) do
@@ -198,6 +202,7 @@ function actions.choose(color, index)
     choice.pick = choice.pick - 1
     if choice.pick == 0 then table.remove(choices, 1) end
     changed("choice")
+    if actions.on_choice then actions.on_choice(color) end
 end
 
 function actions.placement(color, index, finish)
@@ -229,6 +234,7 @@ function actions.undo(color)
         receipts[key] = nil
     end
     actions.warnings[color] = ""
+    if actions.on_undo then actions.on_undo(last) end
     changed("undo")
 end
 
@@ -243,5 +249,6 @@ for event, binding in pairs(SL_DATA.events) do
     end)
 end
 
+actions.apply, actions.warn, actions.changed = apply, warn, changed
 SL.actions = actions
 return actions

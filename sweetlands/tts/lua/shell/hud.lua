@@ -19,6 +19,7 @@ local function label(key)
 end
 
 local function describe(e)
+    if e.hud_label then return label(e.hud_label) end
     local op = e.op
     if op == "seq" then
         local parts = {}
@@ -79,6 +80,7 @@ local function render(color, mapping, lines, last)
     local count = page_count(#queue.items, rows)
     page.items = math.min(page.items, count)
     set(prefix .. "summary", "text", summary(color, mapping))
+    if SL.round then SL.round.render(color, page, prefix, set, describe) end
     set(prefix .. "warning", "text", actions.warnings[color] or "")
     set(prefix .. "pending", "text", "남은 배치 · " .. #queue.items)
     for i = 1, rows do
@@ -116,6 +118,7 @@ function SL_hud_click(player, value, id)
     if player.color ~= color or not pages[color] then return end
     local page, queue = pages[color], actions.queue(color)
     local rows, buttons = SL_DATA.hud_rows, SL_DATA.hud_options
+    if SL.round then SL.round.click(color, command, tonumber(number), page) end
     if command == "undo" then actions.undo(color)
     elseif command == "next" then
         page.items = page.items % page_count(#queue.items, rows) + 1
