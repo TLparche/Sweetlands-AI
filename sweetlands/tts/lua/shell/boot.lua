@@ -10,6 +10,7 @@ if SL_DATA.events then
     if SL_DATA.round_tools then sl_require("shell.round") end
     hud = sl_require("shell.hud")
     if SL_DATA.board then sl_require("shell.board_tools") end
+    if SL_DATA.dump then sl_require("shell.state_position") end
 end
 
 local function collect(roles, guids)

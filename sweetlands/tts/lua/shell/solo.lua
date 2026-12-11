@@ -24,14 +24,16 @@ function solo.reveal(deck, id)
     end
 end
 
-function solo.snapshot()
+function solo.snapshot(observe)
     local result = {enabled=solo.enabled(), cards=json.array(), blocked=json.array()}
     if not result.enabled then return result end
     local selected = solo.cards[tostring(actions.round())] or {}
     local seen = {}
     for _, deck in ipairs(data.decks) do
+        local chosen = selected[deck.id]
+        local note = observe == true and not chosen and deck.native and _G[deck.native]
         for _, card in ipairs(deck.cards) do
-            if selected[deck.id] == card.id then
+            if chosen == card.id or (note and note == card.label) then
                 table.insert(result.cards, card.id)
                 for _, block in ipairs(card.blocks) do
                     local key = block.space .. "." .. block.slot

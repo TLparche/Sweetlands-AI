@@ -112,6 +112,10 @@ function board.calculator(color)
         for key, id in pairs(data.seats[color].calc_fields) do
             result[key] = tonumber(calc.UI.getValue(id))
         end
+        local extra = SL_DATA.dump and SL_DATA.dump.calc_fields
+        for key, id in pairs(extra and extra[color] or {}) do
+            result[key] = tonumber(calc.UI.getValue(id))
+        end
     end
     return result
 end

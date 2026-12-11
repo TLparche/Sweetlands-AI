@@ -70,6 +70,8 @@ local function position(marker, obj)
     return map.lanes[marker.track][tostring(nearest)]
 end
 
+tracks.position = position
+
 function tracks.allocate(color, e)
     local levels = {}
     for guid, marker in pairs(data.map.markers or {}) do
