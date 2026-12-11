@@ -1,5 +1,4 @@
 import json
-import os
 import random
 from pathlib import Path
 
@@ -11,6 +10,7 @@ from sweetlands.engine.solo import SoloGame
 from sweetlands.engine.solo.bench import load_spec
 from sweetlands.engine.solo.procedure import stage
 from sweetlands.paths import PrivateDataMissing, private_dir
+from sweetlands.ruleset.stage import effective_dir
 
 pytestmark = pytest.mark.private
 
@@ -21,9 +21,7 @@ def real_bundle():
         root = private_dir()
     except PrivateDataMissing:
         pytest.skip("private geometry unavailable")
-    path = Path(
-        os.environ.get("SWEETLANDS_RULESET", root / "work" / "t11" / "ruleset-stage")
-    )
+    path = Path(effective_dir(root))
     geometry = root / "inventory" / "geometry.json"
     if not (path / "rounds.json").is_file() or not geometry.is_file():
         pytest.skip("solo stage or geometry unavailable")
