@@ -212,9 +212,13 @@ def wrapper_script(bindings):
 
 HELLO = """do
     local original_load = onLoad
+    local function announce(...)
+        pcall(broadcastToAll, "[SL] build @BUILD_ID@ loaded")
+        return ...
+    end
     function onLoad(...)
-        broadcastToAll("[SL] build @BUILD_ID@ loaded")
-        if original_load then return original_load(...) end
+        if original_load then return announce(original_load(...)) end
+        return announce()
     end
 end
 function SL_hook(data)
