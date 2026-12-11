@@ -3,6 +3,7 @@ from xml.etree import ElementTree as ET
 
 from sweetlands.extract.inventory import read_json
 from sweetlands.ruleset import load_ruleset, ruleset_hash
+from sweetlands.ruleset.stage import effective_dir
 
 from .build import plan_hooks
 
@@ -17,7 +18,7 @@ def event_id(space, slot):
 
 def build_sldata(root):
     root = Path(root)
-    rules = load_ruleset(root / "ruleset")
+    rules = load_ruleset(effective_dir(root))
     mapping = action_map(root)
     roles = read_json(root / "inventory" / "roles.json")
     counters = {}

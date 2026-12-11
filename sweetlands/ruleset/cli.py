@@ -6,8 +6,31 @@ from pathlib import Path
 from pydantic import ValidationError
 
 from .models import Ruleset
+from .stage import build_stage
 from .storage import format_ruleset, load_ruleset, ruleset_hash
 from .validation import validate
+
+
+def run_stage(args):
+    from sweetlands import paths
+
+    root = args.root or paths.private_dir()
+    batches = args.batch
+    if not batches and args.root is None:
+        batches = paths.private_config().get("stage", {}).get("batches", [])
+    if not batches:
+        raise ValueError("no proposal batches; pass --batch")
+    info = build_stage(root, batches, args.out)
+    report = info["report"]
+    if args.json:
+        print(json.dumps(info))
+    else:
+        print("applied", len(report["applied"]))
+        print("kept", len(report["kept"]))
+        print("conflicts", len(report["conflicts"]))
+        print("unknown", len(report["unknown"]))
+        print("ruleset_hash", info["ruleset_hash"])
+    return 0
 
 
 def main(argv=None):
@@ -20,8 +43,15 @@ def main(argv=None):
         if name == "validate":
             command.add_argument("--allow-draft", action="store_true")
             command.add_argument("--json", action="store_true")
+    stage = commands.add_parser("stage")
+    stage.add_argument("--root", type=Path)
+    stage.add_argument("--batch", action="append", default=[])
+    stage.add_argument("--out", type=Path)
+    stage.add_argument("--json", action="store_true")
     args = parser.parse_args(argv)
     try:
+        if args.command == "stage":
+            return run_stage(args)
         if args.command == "schema":
             print(json.dumps(Ruleset.model_json_schema(), indent=2))
         elif args.command == "hash":
@@ -39,7 +69,7 @@ def main(argv=None):
                     for message in result[key]:
                         print(message, file=sys.stderr)
             return int(not result["valid"])
-    except (ValueError, TypeError, OSError) as exc:
+    except (ValueError, TypeError, OSError, RuntimeError) as exc:
         if isinstance(exc, ValidationError):
             errors = [
                 f"{'.'.join(map(str, e['loc']))}: {e['msg']}" for e in exc.errors()

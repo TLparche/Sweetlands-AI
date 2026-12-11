@@ -7,6 +7,7 @@ from contextlib import contextmanager
 from pathlib import Path
 
 from sweetlands import paths
+from sweetlands.ruleset.stage import StaleStage
 
 from .build import HELLO, build
 from .bundle import build_bundle
@@ -232,6 +233,7 @@ def main(argv=None):
         KeyError,
         ImportError,
         paths.PrivateDataMissing,
+        StaleStage,
     ) as exc:
         print(f"sl-tts: {exc}", file=sys.stderr)
         return 1
