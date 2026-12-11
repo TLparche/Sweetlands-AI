@@ -32,6 +32,25 @@ def generate_board_map(root, save):
             ).get("MeshURL")
             if key:
                 result["assets"][key] = piece
+    main = roles["board.main"][0]
+    result["calculator"] = roles["board.scoring"][0]
+    calc_ids = {
+        node.get("id").casefold(): node.get("id")
+        for node in ET.fromstring(
+            "<root>" + objects[result["calculator"]]["XmlUI"] + "</root>"
+        ).iter()
+        if node.get("id")
+    }
+    main_snaps = objects[main]["AttachedSnapPoints"]
+    result["main"] = main
+    result["lane_points"] = {
+        lane["track"]: [
+            {"position": level, **main_snaps[index - 1]["Position"]}
+            for level, indices in enumerate(lane["levels"])
+            for index in indices
+        ]
+        for lane in seed["lanes"].values()
+    }
     for key, guids in roles.items():
         if not key.startswith("map.") or key.count(".") != 1 or key == "map.all":
             continue
@@ -39,6 +58,18 @@ def generate_board_map(root, save):
         personal = roles["board.personal." + color][0]
         snaps = objects[personal]["AttachedSnapPoints"]
         seat = {
+            "calc_fields": {
+                kind: calc_ids[(color + suffix).casefold()]
+                for kind, suffix in seed["calc_suffixes"].items()
+            },
+            "labs": [
+                {"position": rank, **snaps[index - 1]["Position"]}
+                for rank, index in enumerate(seed["lab_order"])
+            ],
+            "markers": {
+                lane["track"]: roles[f"marker.{color}.{key}"][0]
+                for key, lane in seed["lanes"].items()
+            },
             "map": guids[0],
             "personal": personal,
             "supplies": [],
@@ -111,6 +142,10 @@ def graph_for(graph, mapping, cells):
 def board_data(root, rules):
     source = root / "tts" / "board-map.json"
     if not source.exists():
+        if (root / "tts" / "board-sources.json").exists():
+            raise ValueError(
+                "generate the private object mapping with sl-tts board-map"
+            )
         return {}
     mapping = read_json(source)
     geometry = read_json(root / "inventory" / "geometry.json")
@@ -158,6 +193,9 @@ def board_hud(panel, box, prefix, data):
     if "board" not in data:
         return
     panel.set("height", "790")
+    box.find(f".//*[@id='{prefix}undo_note']").set(
+        "text", "Undo는 카운터를 되돌립니다. 뒤집힌 타일은 그대로 둡니다."
+    )
     for i in range(1, data["hud_rows"] + 1):
         row = box.find(f".//*[@id='{prefix}row{i}']")
         row[0].set("preferredWidth", "90")
@@ -173,7 +211,7 @@ def board_hud(panel, box, prefix, data):
                 fontSize="13",
             )
     row = ET.SubElement(box, "HorizontalLayout", preferredHeight="28")
-    for key, title in (("pass", "패스 내역"), ("confirm", "점수 반영")):
+    for key, title in (("pass", "패스 내역"), ("confirm", "자동 점수 반영")):
         ET.SubElement(
             row,
             "Button",

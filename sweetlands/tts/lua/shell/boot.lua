@@ -8,6 +8,7 @@ local actions, hud
 if SL_DATA.events then
     actions = sl_require("shell.actions")
     hud = sl_require("shell.hud")
+    if SL_DATA.board then sl_require("shell.board_tools") end
 end
 
 local function collect(roles, guids)
@@ -41,6 +42,7 @@ chain("onSave", function()
     if not actions then return saved end
     local record = json.decode(saved)
     record.actions = actions.save()
+    if SL.board_tools then record.board = SL.board_tools.save() end
     return json.encode(record)
 end)
 chain("onLoad", function(saved)
@@ -49,6 +51,7 @@ chain("onLoad", function(saved)
             ledger.restore(saved)
             local record = actions and json.decode(saved)
             if record and record.actions then actions.restore(record.actions) end
+            if record and record.board and SL.board_tools then SL.board_tools.restore(record.board) end
         end)
         if not ok then log.error(err) end
     end

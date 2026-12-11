@@ -142,6 +142,7 @@ local function apply(color, result, kind, note)
     local queue = actions.queue(color)
     for _, item in ipairs(result.pending) do
         item.seq = row.seq
+        if SL.board_tools then SL.board_tools.prepare(color, item) end
         table.insert(queue.items, item)
     end
     for _, choice in ipairs(result.choices) do
@@ -159,6 +160,10 @@ local function apply(color, result, kind, note)
     end
     return row
 end
+
+actions.apply = apply
+actions.warn = warn
+actions.changed = changed
 
 function actions.execute(space_id, slot_id, color)
     local space, slot = resolve(space_id, slot_id, color)
@@ -214,6 +219,7 @@ function actions.undo(color)
     if not last or last.color ~= color then return end
     local ok, reason = pcall(counters.undo, 1)
     if not ok then warn(color, "Undo · " .. tostring(reason)); return end
+    if SL.board_tools then SL.board_tools.undo(last) end
     local queue = actions.queue(color)
     for _, list in ipairs({queue.items, queue.choices}) do
         for i = #list, 1, -1 do

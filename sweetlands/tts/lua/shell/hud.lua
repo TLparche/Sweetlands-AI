@@ -86,6 +86,7 @@ local function render(color, mapping, lines, last)
         set(prefix .. "row" .. i, "active", item ~= nil)
         if item then
             set(prefix .. "item" .. i, "text", label(item.effect.track or item.effect.op) .. "  " .. item.remaining)
+            if SL.board_tools then SL.board_tools.item(prefix, i, item, set, label) end
         end
     end
     set(prefix .. "next", "active", count > 1)
@@ -102,6 +103,7 @@ local function render(color, mapping, lines, last)
     set(prefix .. "more", "active", count > 1)
     set(prefix .. "ledger", "text", lines)
     set(prefix .. "undo", "interactable", last ~= nil and last.color == color)
+    if SL.board_tools then SL.board_tools.render(color, prefix, set) end
 end
 
 function hud.refresh()
@@ -127,6 +129,8 @@ function SL_hud_click(player, value, id)
         actions.choose(color, index)
     elseif (command == "less" or command == "done") and tonumber(number) then
         actions.placement(color, (page.items-1)*rows+tonumber(number), command == "done")
+    elseif SL.board_tools then
+        SL.board_tools.click(color, command, queue.items[(page.items-1)*rows+(tonumber(number) or 0)])
     end
     hud.refresh()
 end

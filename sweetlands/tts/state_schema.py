@@ -63,6 +63,29 @@ class TechTile(StateModel):
     flipped: bool
 
 
+class BoardCell(StateModel):
+    id: str
+    capital: bool
+    terrain: str | None = None
+    building: str | None = None
+    rabbit: bool | None = None
+    flipped: bool | None = None
+
+
+class BoardRoad(StateModel):
+    id: str
+    guid: str
+
+
+class BoardSnapshot(StateModel):
+    map: str
+    side: str
+    hexes: list[BoardCell]
+    roads: list[BoardRoad]
+    flipped: list[str]
+    warnings: list[str]
+
+
 class LedgerEntry(StateModel):
     seq: NonNegativeInt
     round: NonNegativeInt
@@ -85,6 +108,7 @@ class StateDump(StateModel):
     spaces: list[Space] | None = None
     solo: SoloState | None = None
     tech_tiles: list[TechTile] | None = None
+    board: dict[str, BoardSnapshot] | None = None
     tts_score: dict[str, dict[str, Number]] | None = None
     ledger_tail: list[LedgerEntry] | None = None
     warnings: list[str]

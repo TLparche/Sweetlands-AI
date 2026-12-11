@@ -105,5 +105,22 @@ state.register("board", function(viewer, warn)
     end
     return result
 end)
+function board.calculator(color)
+    local result = {}
+    local calc = data.calculator and getObjectFromGUID(data.calculator)
+    if calc then
+        for key, id in pairs(data.seats[color].calc_fields) do
+            result[key] = tonumber(calc.UI.getValue(id))
+        end
+    end
+    return result
+end
+if data.calculator then
+    state.register("tts_score", function()
+        local results = {}
+        for color in pairs(data.seats) do results[color] = board.calculator(color) end
+        return results
+    end)
+end
 return board
 
