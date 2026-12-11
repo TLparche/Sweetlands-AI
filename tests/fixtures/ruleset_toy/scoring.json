@@ -1,0 +1,15 @@
+[
+  {
+    "id": "tally",
+    "trigger": "endgame",
+    "effect": {
+      "op": "seq",
+      "effects": [
+        {"op": "collect", "section": "cards", "trigger": "on:audit"},
+        {"op": "repeat", "per": "units", "effect": {"op": "points", "kind": "v1", "q": 1}},
+        {"op": "take_disc"},
+        {"op": "return_disc"}
+      ]
+    }
+  }
+]

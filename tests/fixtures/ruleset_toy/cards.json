@@ -40,12 +40,17 @@
     "icons": [],
     "cost": [
       {
-        "op": "pay",
-        "res": {
-          "r3": 1
-        }
+        "op": "choice",
+        "pick": 1,
+        "options": [
+          {"op": "pay", "res": {"r3": 1}},
+          {"op": "discard", "n": 1}
+        ]
       }
     ],
-    "abilities": []
+    "abilities": [
+      {"trigger": "immediate", "effect": {"op": "gain_income", "res": {"r1": 1}}},
+      {"trigger": "ongoing", "effect": {"op": "modifier", "target": "m1", "delta": 1}}
+    ]
   }
 ]

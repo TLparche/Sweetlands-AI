@@ -1,0 +1,24 @@
+[
+  {
+    "id": "open",
+    "trigger": "immediate",
+    "effect": {"op": "reveal_blocks", "decks": ["stack"]}
+  },
+  {
+    "id": "step",
+    "trigger": "income",
+    "effect": {
+      "op": "allocate_steps",
+      "tracks": ["path"],
+      "group": {"lowest_total": true},
+      "steps": 1,
+      "unresolved": {"op": "manual", "note_ref": "tie"}
+    }
+  },
+  {
+    "id": "reserve",
+    "trigger": "pass",
+    "enabled": false,
+    "effect": {"op": "move_support", "actor": "player", "destination": "other_open"}
+  }
+]

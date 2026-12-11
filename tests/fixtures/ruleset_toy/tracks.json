@@ -1,6 +1,7 @@
 [
   {
     "id": "path",
+    "group": "bank",
     "levels": [
       {
         "id": "gate",
