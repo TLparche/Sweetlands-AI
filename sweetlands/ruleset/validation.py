@@ -3,7 +3,7 @@ from collections import Counter, defaultdict
 
 from sweetlands.paths import PrivateDataMissing, private_dir
 
-from .dsl import AllocateSteps, EffectNode, Industry, Manual, Model, Round
+from .dsl import AllocateSteps, EffectNode, Industry, Manual, Model, Round, SearchCards
 from .models import (
     Block,
     Card,
@@ -129,13 +129,23 @@ def validate(directory, *, allow_draft=False):
                 ):
                     errors.append(f"{path}: overlapping printed areas")
             if (
-                isinstance(value, Selector)
+                isinstance(value, (Selector, SearchCards))
                 and value.color
                 and value.color not in colors
             ):
                 errors.append(f"{path}: unknown selector color")
-            if isinstance(value, Selector) and value.icon and value.icon not in icons:
+            if (
+                isinstance(value, (Selector, SearchCards))
+                and value.icon
+                and value.icon not in icons
+            ):
                 errors.append(f"{path}: unknown selector icon")
+            if (
+                isinstance(value, Selector)
+                and value.metric == "owned_icons"
+                and not value.icon
+            ):
+                errors.append(f"{path}: owned icon count requires an icon")
             if (
                 isinstance(value, Industry)
                 and solo
