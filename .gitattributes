@@ -1,0 +1,11 @@
+* text=auto eol=lf
+*.py filter=slstrip
+*.lua filter=slstrip
+*.toml filter=slstrip
+*.yaml filter=slstrip
+*.yml filter=slstrip
+*.css filter=slstrip
+*.js filter=slstrip
+*.mjs filter=slstrip
+*.cjs filter=slstrip
+*.html filter=slstrip
