@@ -81,3 +81,30 @@ def test_cycles_rejected_shared_tables_allowed():
     assert lua.execute("local t = {}; return SL.json.encode({t,t})") == "[{},{}]"
     with pytest.raises(LuaError):
         lua.execute("local t = {}; t[1] = t; return SL.json.encode(t)")
+
+
+UNITS = "string.unicode = function(s, i) return string.byte(s, i) end"
+
+
+@pytest.fixture
+def unit_lua():
+    return LuaHarness(original=UNITS).lua
+
+
+@pytest.fixture
+def unit_codec(unit_lua):
+    return unit_lua.globals().SL.json
+
+
+def test_unit_strings_encode_ascii_only(unit_lua, unit_codec):
+    text = "\uc2dc\ud5d8 \"q\" \\ \n\x01 end"
+    encoded = unit_codec.encode(unit_lua.table(text))
+    assert encoded.isascii()
+    assert "\\u0001" in encoded and '\\"q\\"' in encoded and "\\\\" in encoded
+    assert unit_codec.decode(encoded)[1] == text
+
+
+def test_unit_strings_decode_escapes(unit_codec):
+    decoded = unit_codec.decode('{"k":"a\\u0041\\n\\"","raw":"\uc2dc"}')
+    assert decoded["k"] == 'aA\n"'
+    assert decoded["raw"] == "\uc2dc"
