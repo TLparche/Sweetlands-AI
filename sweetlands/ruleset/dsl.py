@@ -112,8 +112,14 @@ class Players(Model):
     number: Positive
 
 
+class Junction(Model):
+    test: Literal["all", "any"]
+    conditions: list[Condition] = Field(min_length=1)
+
+
 type Condition = Annotated[
-    Compare | Holding | TrackLevel | Round | Players, Field(discriminator="test")
+    Compare | Holding | TrackLevel | Round | Players | Junction,
+    Field(discriminator="test"),
 ]
 
 
@@ -168,9 +174,16 @@ class Road(Placement):
 class Build(EffectNode):
     op: Literal["build"]
     max: Positive
+    min: Natural | None = None
     kinds: list[Id] = Field(
         min_length=1, json_schema_extra={"x-refs": "buildings", "x-unordered": True}
     )
+
+    @model_validator(mode="after")
+    def check_bounds(self) -> Self:
+        if self.min is not None and self.min > self.max:
+            raise ValueError("min exceeds max")
+        return self
 
 
 class TrackMove(EffectNode):
@@ -212,12 +225,12 @@ class Convert(EffectNode):
 
 class Sequence(EffectNode):
     op: Literal["seq"]
-    effects: Annotated[list[Effect], Field(min_length=1)]
+    effects: Annotated[list[Program], Field(min_length=1)]
 
 
 class Choice(EffectNode):
     op: Literal["choice"]
-    options: Annotated[list[Effect], Field(min_length=1)]
+    options: Annotated[list[Program], Field(min_length=1)]
     pick: Positive
 
     @model_validator(mode="after")
@@ -251,7 +264,7 @@ class Repeat(EffectNode):
     op: Literal["repeat"]
     times: Amount | None = None
     per: Id | None = links("selectors", default=None)
-    effect: Effect
+    effect: Program
 
     @model_validator(mode="after")
     def check_repetition(self) -> Self:
@@ -263,8 +276,8 @@ class Repeat(EffectNode):
 class Conditional(EffectNode):
     op: Literal["if"]
     cond: Condition
-    then: Effect
-    else_: Effect | None = Field(default=None, alias="else")
+    then: Program
+    else_: Program | None = Field(default=None, alias="else")
 
 
 class Modifier(EffectNode):
@@ -289,7 +302,34 @@ class AllocateSteps(EffectNode):
     )
     group: Id | LowestGroup
     steps: Positive
-    unresolved: Manual
+    unresolved: Manual | None = None
+
+
+class Acquisition(EffectNode):
+    op: Literal["take_tech", "install_card"]
+
+
+class Industry(EffectNode):
+    op: Literal["industry"]
+    group: Id | None = None
+
+
+class ActivateMarker(EffectNode):
+    op: Literal["activate_marker"]
+    track: Id = links("tracks")
+
+
+class FirstThen(EffectNode):
+    op: Literal["first_then"]
+    key: Id
+    first: list[Program]
+    later: list[Program]
+
+
+class MixedPlacement(EffectNode):
+    op: Literal["mixed_placement"]
+    terrain: Terrain
+    road: Road
 
 
 type Effect = Annotated[
@@ -315,3 +355,10 @@ type Effect = Annotated[
     | Manual,
     Field(discriminator="op"),
 ]
+
+
+type ProcedureEffect = Annotated[
+    Acquisition | Industry | ActivateMarker | FirstThen | MixedPlacement,
+    Field(discriminator="op"),
+]
+type Program = Effect | ProcedureEffect
