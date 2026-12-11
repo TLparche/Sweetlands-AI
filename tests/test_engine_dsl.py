@@ -203,7 +203,7 @@ def test_track_entry_rewards_overflow_and_allocation():
 
 def test_triggers_filters_and_collection():
     def add_abilities(r):
-        from sweetlands.ruleset.models import Ability
+        from sweetlands.ruleset.models import Ability, Rule
 
         def ability(trigger, n, **extra):
             return Ability.model_validate(
@@ -215,6 +215,24 @@ def test_triggers_filters_and_collection():
             )
 
         r.rounds.count, r.rounds.draw, r.rounds.hand_floor = 1, [0], [0]
+        for rules, trigger, section in [
+            (r.passing, "pass", "cards"),
+            (r.passing, "pass", "characters"),
+            (r.scoring, "endgame", "cards"),
+        ]:
+            rules.append(
+                Rule.model_validate(
+                    {
+                        "id": f"collect_{section}",
+                        "trigger": trigger,
+                        "effect": {
+                            "op": "collect",
+                            "section": section,
+                            "trigger": trigger,
+                        },
+                    }
+                )
+            )
         r.cards[1].cost = []
         r.cards[1].abilities += [
             ability("on:play_card", 1),
@@ -298,6 +316,24 @@ def test_required_placement_and_unaffordable_options_are_masked():
     assert keys(game) == {("choice", "2")}
     act(game, "choice", "2")
     assert game.state.discs.tolist() == [1]
+
+
+def test_payment_choice_accounts_for_the_following_effect():
+    costs = [
+        {
+            "op": "choice",
+            "pick": 1,
+            "options": [
+                {"op": "pay", "res": {"r1": 1}},
+                {"op": "pay", "res": {"r1": 4}},
+            ],
+        }
+    ]
+    game = setup_game({"op": "pay", "res": {"r1": 2}}, costs=costs)
+    use(game)
+    assert keys(game) == {("pay_choice", "0")}
+    act(game, "pay_choice", "0")
+    assert game.state.resources[0, 0] == 1
 
 
 def test_hand_floor_reserves_played_card_and_slot_policy():

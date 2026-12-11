@@ -76,10 +76,14 @@ class Interpreter:
     def abilities(self, p, trigger, section=None):
         r = self.rules
         if section is None:
+            programmed = False
             for rules in (r.income, r.passing, r.scoring):
                 for rule in rules:
                     if rule.enabled and rule.trigger == trigger:
+                        programmed = True
                         yield rule
+            if programmed and trigger in {"income", "pass", "endgame"}:
+                return
         for group in _OWNED if section is None else (section,):
             for item in self.procedure.owned(self, p, group):
                 yield from (a for a in item.abilities if a.trigger == trigger)

@@ -299,27 +299,11 @@ class Game(Interpreter):
         if card is not None:
             probe.state.hand[p, card] -= 1
         probe._bill(p, costs)
-        return probe._can_finish()
-
-    def _can_finish(self, key=None):
         try:
-            if key is not None:
-                self._take(key)
-            self._pump()
-            if not self.state.stack:
-                return True
-            f = self.state.stack[-1]
-            outcomes = (self.clone()._can_finish(k) for k in self._options(f))
-            return all(outcomes) if f.kind in _CHANCE else any(outcomes)
+            probe._pump()
+            return probe._continuation_possible()
         except Unavailable:
             return False
-
-    def _payment_option(self, key):
-        probe = self.clone()
-        stack = probe.state.stack
-        start = next(i for i, f in enumerate(stack) if f.kind == "PAID")
-        del stack[:start]
-        return probe._can_finish(key)
 
     def _conversion_options(self, p):
         for rule in self.rules.conversions:
@@ -426,13 +410,11 @@ class Game(Interpreter):
         return sorted({self.layout.encode(*key) for key in keys})
 
     def _available(self, key):
-        if self.in_payment:
-            return self._payment_option(key)
         stack = self.state.stack
         f = stack[-1]
-        if key[0] == "convert" and f.kind == "TURN":
+        if key[0] == "convert" and f.kind == "TURN" and not self.in_payment:
             return True
-        if key[0] in {"road", "target", "terrain"}:
+        if key[0] in {"road", "target", "terrain"} and not self.in_payment:
             plain = key[0] != "terrain" or not (
                 (tile := self.spec.tiles[self.spec.hexes[key[1]]]) and tile.bonus
             )
@@ -451,17 +433,18 @@ class Game(Interpreter):
         try:
             probe._take(key)
             probe._pump()
-            return probe._choice_possible()
+            return probe._continuation_possible()
         except Unavailable:
             return False
         except NotImplementedError:
             pass
         return True
 
-    def _choice_possible(self):
+    def _continuation_possible(self):
         stack = self.state.stack
-        if stack and stack[-1].kind == "CHOICE":
-            return any(self._available(k) for k in self._options(stack[-1]))
+        if stack and (stack[-1].kind == "CHOICE" or self.in_payment):
+            options = (self._available(k) for k in self._options(stack[-1]))
+            return all(options) if stack[-1].kind in _CHANCE else any(options)
         return True
 
     def legal_mask(self):
@@ -508,11 +491,7 @@ class Game(Interpreter):
     def apply(self, action):
         action = index(action)
         key = self.layout.decode(action)
-        if (
-            self.is_terminal()
-            or key not in self._options(self.state.stack[-1])
-            or (self.in_payment and not self._payment_option(key))
-        ):
+        if self.is_terminal() or key not in self._options(self.state.stack[-1]):
             raise ValueError("illegal action")
         before = self.state.clone()
         if self.current_actor == CHANCE:
@@ -523,7 +502,7 @@ class Game(Interpreter):
         try:
             self._take(self.layout.decode(action))
             self._pump()
-            if not self._choice_possible():
+            if not self._continuation_possible():
                 raise Unavailable("no feasible choice")
         except Exception:
             self.state = before
