@@ -1,0 +1,2 @@
+#!/bin/sh
+exec uv run --no-project python "$(dirname "$0")/../hygiene.py" commit-msg "$@"
