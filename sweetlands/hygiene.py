@@ -59,6 +59,9 @@ PRIVATE = re.compile(
     re.IGNORECASE,
 )
 EMAIL = re.compile(r"[\w.+%-]+@(?:[\w-]+\.)+[a-z]{2,}\b", re.IGNORECASE)
+GITHUB_NOREPLY = re.compile(
+    r"[^@\s<>]+@users\.noreply\.github\.com", re.IGNORECASE | re.ASCII
+)
 SIGNATURE = re.compile(
     r"co-authored-by|generated with|signed-off-by|claude|anthropic|codex|openai|chatgpt|copilot",
     re.IGNORECASE,
@@ -75,10 +78,17 @@ class ConfigError(Exception):
     pass
 
 
-def git(*args, optional=False):
-    command = ("git", "--no-replace-objects", *args)
+def git(*args, optional=False, repo=None, data=None):
+    command = ["git", "--no-replace-objects"]
+    if repo is not None:
+        command.extend(["-C", repo])
+    command.extend(args)
     result = subprocess.run(
-        command, stdout=subprocess.PIPE, stderr=subprocess.DEVNULL, check=False
+        command,
+        input=data,
+        stdout=subprocess.PIPE,
+        stderr=subprocess.DEVNULL,
+        check=False,
     )
     if result.returncode == 1 and optional:
         return b""
@@ -87,16 +97,44 @@ def git(*args, optional=False):
     return result.stdout
 
 
-def config(key, *, boolean=False):
+def config(key, *, boolean=False, repo=None, default=""):
     mode = ("--bool",) if boolean else ()
-    return git("config", *mode, "--get", key, optional=True).decode().strip()
+    raw = git("config", *mode, "--get", key, optional=True, repo=repo)
+    return raw.decode().removesuffix("\n") if raw else default
 
 
-def list_file():
+def list_file(repo=None):
     private = os.environ.get("SWEETLANDS_PRIVATE_DIR") or config(
-        "sweetlands.privateDir"
+        "sweetlands.privateDir", repo=repo
     )
-    return Path(private) / "denylist" / "denylist.sha256" if private else None
+    return (
+        Path(repo or ".", private) / "denylist" / "denylist.sha256" if private else None
+    )
+
+
+def effective_identity(role):
+    value = git("var", f"GIT_{role}_IDENT").decode()
+    name, rest = value.rsplit(" <", 1)
+    return name, rest.split(">", 1)[0]
+
+
+def cleaned_message(value):
+    marker = config("core.commentChar") or "#"
+    scissors = " ------------------------ >8 ------------------------"
+    lines = []
+    for line in value.split("\n"):
+        if marker == "auto" and line[1:] == scissors and line[0] in "#;@!$%^&|:":
+            marker = line[0]
+        if line == marker + scissors:
+            break
+        lines.append(line)
+    return git(
+        "-c",
+        f"core.commentChar={marker}",
+        "stripspace",
+        "--strip-comments",
+        data="\n".join(lines).encode(),
+    ).decode()
 
 
 def load_list():
@@ -247,18 +285,30 @@ class Scanner:
             with path.open("rb") as stream:
                 self.content(label, name, stream.read(LIMIT + 1))
 
-    def identity(self, names):
+    def identity(self, identities):
         expected = config("sweetlands.expectedAuthor")
         if not expected:
             raise ConfigError("expected author is missing")
-        for name in names:
+        expected_email = config("sweetlands.expectedEmail", default=None)
+        for name, email in identities:
             if name != expected:
                 self.flag("<identity>", name)
+            valid = (
+                email == expected_email
+                if expected_email is not None
+                else GITHUB_NOREPLY.fullmatch(email)
+            )
+            if not valid:
+                self.flag("<identity>", email)
 
-    def message(self, value):
+    def message(self, value, *, initial_root=False):
         lines = value.splitlines()
         title = lines[0] if lines else ""
-        if not (TITLE.fullmatch(title) or title.startswith(("Merge ", 'Revert "'))):
+        if not (
+            initial_root
+            or TITLE.fullmatch(title)
+            or title.startswith(("Merge ", 'Revert "'))
+        ):
             self.flag("<message>", title, 1)
         if len(lines) > 1 and lines[1] != "":
             self.flag("<message>", lines[1], 2)
@@ -283,11 +333,23 @@ class Scanner:
             revision = old + ".." + tip if old.strip("0") else tip
             for oid in git("rev-list", revision, "--").decode().splitlines():
                 metadata = git(
-                    "show", "-s", "--no-notes", "--format=%an%x00%cn%x00%B", oid
+                    "show",
+                    "-s",
+                    "--no-notes",
+                    "--format=format:%an%x00%ae%x00%cn%x00%ce%x00%B",
+                    oid,
                 )
-                author, committer, message = metadata.decode().split("\0", 2)
-                self.identity([author, committer])
-                self.message(message)
+                author, author_email, committer, committer_email, message = (
+                    metadata.decode().split("\0", 4)
+                )
+                self.identity([(author, author_email), (committer, committer_email)])
+                initial_root = False
+                if message in {"Initial commit", "Initial commit\n"}:
+                    header = git("cat-file", "commit", oid).split(b"\n\n", 1)[0]
+                    initial_root = not any(
+                        field.startswith(b"parent ") for field in header.splitlines()
+                    )
+                self.message(message, initial_root=initial_root)
                 self.tree(oid)
 
 
@@ -324,12 +386,11 @@ def main(argv=None):
                 scanner.staged()
         elif args.action == "pre-commit":
             scanner.identity(
-                git("var", "GIT_" + role + "_IDENT").decode().rsplit(" <", 1)[0]
-                for role in ("AUTHOR", "COMMITTER")
+                effective_identity(role) for role in ("AUTHOR", "COMMITTER")
             )
             scanner.staged()
         elif args.action == "commit-msg":
-            scanner.message(args.file.read_text(encoding="utf-8"))
+            scanner.message(cleaned_message(args.file.read_text(encoding="utf-8")))
         else:
             scanner.push(sys.stdin)
         issues = sorted(scanner.issues, key=lambda i: (i.path, i.line, i.hash))

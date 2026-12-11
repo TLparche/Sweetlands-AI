@@ -80,7 +80,11 @@ def repo(tmp_path, installation):
     repository = Repository(folder, installation, private)
     repository.git("init", "-q", "-b", "master")
     repository.git("config", "user.name", "Fixture Person")
-    repository.git("config", "user.email", "noreply@" + "example.invalid")
+    repository.git("config", "user.email", "fixture@users.noreply.github.com")
+    terms = private / "denylist" / "terms.txt"
+    terms.parent.mkdir()
+    terms.write_text("Velvet Quasar\n!Qz\n", encoding="utf-8")
+    repository.cli("build-denylist", "--terms", terms)
     repository.run(
         "uv",
         "run",
@@ -90,9 +94,5 @@ def repo(tmp_path, installation):
         "--repo",
         folder,
     )
-    repository.git("config", "sweetlands.requireDenylist", "true")
-    terms = private / "terms.txt"
-    terms.write_text("Velvet Quasar\n!Qz\n", encoding="utf-8")
-    repository.cli("build-denylist", "--terms", terms)
     shutil.copyfile(ROOT / ".gitattributes", folder / ".gitattributes")
     return repository

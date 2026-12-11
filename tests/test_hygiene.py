@@ -105,6 +105,7 @@ def test_effective_identity(repo, role):
         ("Merge x into master\n", 0),
         ('Revert "feat: add x"\n', 0),
         ("invalid\n", 1),
+        ("Initial commit\n", 1),
         ("fix: example\nbody\n", 1),
         ("fix: example\n\nGenerated WITH help\n", 1),
         ("fix: example\n\nCo-Authored-By: helper\n", 1),
@@ -138,7 +139,80 @@ def test_allowed_json_and_setup_dry_run(repo):
         repo.path,
     ).stdout
     assert "filter.slstrip.required=true" in output
+    assert "sweetlands.requireDenylist=true" in output
+    assert "sweetlands.expectedEmail=fixture@users.noreply.github.com" in output
     assert configuration.read_bytes() == before
+
+
+def test_setup_email_warning_and_private_path_precedence(repo, tmp_path):
+    script = repo.tools / "setup_repo.py"
+    repo.git("config", "--unset", "sweetlands.expectedEmail")
+    repo.git("config", "--unset", "sweetlands.requireDenylist")
+    private = repo.env["SWEETLANDS_PRIVATE_DIR"]
+    repo.git("config", "sweetlands.privateDir", private)
+    other_email = "fixture@" + "example.invalid"
+    repo.git("config", "user.email", other_email)
+    args = ("uv", "run", "--no-project", "python", script, "--repo", repo.path)
+    different = {"SWEETLANDS_PRIVATE_DIR": str(tmp_path / "empty")}
+    dry = repo.run(*args, "--dry-run", env=different)
+    assert "warning" in dry.stderr
+    assert other_email not in dry.stdout + dry.stderr
+    assert "expectedEmail" not in dry.stdout
+    assert "requireDenylist" not in dry.stdout
+    fallback = {"SWEETLANDS_PRIVATE_DIR": ""}
+    assert (
+        "sweetlands.requireDenylist=true"
+        in repo.run(*args, "--dry-run", env=fallback).stdout
+    )
+    repo.run(*args, env=fallback)
+    assert (
+        repo.git("config", "--get", "sweetlands.requireDenylist").stdout.strip()
+        == "true"
+    )
+    assert (
+        repo.git("config", "--get", "sweetlands.expectedEmail", check=False).returncode
+        == 1
+    )
+
+
+@pytest.mark.parametrize("role", ["AUTHOR", "COMMITTER"])
+def test_email_identity(repo, role):
+    key = f"GIT_{role}_EMAIL"
+    wrong = "person@" + "example.invalid"
+    alternate = "alternate@users.noreply.github.com"
+
+    def check(email):
+        return repo.git("hook", "run", "pre-commit", env={key: email}, check=False)
+
+    assert check(alternate).returncode == 1
+    repo.git("config", "--unset", "sweetlands.expectedEmail")
+    assert check(alternate).returncode == 0
+    refusal = check(wrong)
+    assert refusal.returncode == 1
+    assert wrong not in refusal.stdout + refusal.stderr
+    assert digest(wrong) in refusal.stdout + refusal.stderr
+    repo.git("config", "sweetlands.expectedEmail", wrong)
+    repo.git("config", "user.email", wrong)
+    assert check(wrong).returncode == 0
+    assert check(wrong.upper()).returncode == 1
+
+
+@pytest.mark.parametrize("marker", ["#", ";"])
+def test_editor_message_cleanup(repo, marker):
+    if marker != "#":
+        repo.git("config", "core.commentChar", marker)
+    title = "feat: edit sample\n\n"
+    comments = marker + " CoPiLoT Velvet Quasar\n"
+    cut = marker + " ------------------------ >8 ------------------------\n"
+    diff = "diff --git a/file b/file\n+ Velvet Quasar generated with help\n"
+    file = repo.write("message", title + comments + "본문\n\n" + cut + diff)
+    repo.git("hook", "run", "commit-msg", "--", file)
+    for body in ["signed-off-by: fixture", "Velvet Quasar"]:
+        file = repo.write("message", title + comments + body + "\n" + cut + diff)
+        assert (
+            repo.git("hook", "run", "commit-msg", "--", file, check=False).returncode
+            == 1
+        )
 
 
 def test_escaped_json_reports_source_line(repo):
@@ -189,3 +263,58 @@ def test_push_history_and_refs(repo, tmp_path):
     result = repo.git("push", "--dry-run", "origin", "master:master", check=False)
     assert result.returncode != 0
     assert "old.md" in result.stdout + result.stderr
+
+
+def test_initial_message_only_exempts_existing_roots(repo, tmp_path):
+    tree = repo.git("write-tree").stdout.strip()
+    root = repo.git("commit-tree", tree, "-m", "Initial commit").stdout.strip()
+    repo.git("update-ref", "refs/heads/master", root)
+    repo.git("commit", "--allow-empty", "-m", "feat: add sample")
+    bare = tmp_path / "empty.git"
+    repo.git("init", "--bare", "-b", "master", str(bare))
+    repo.git("push", "--dry-run", str(bare), "master:master")
+    assert not repo.git("--git-dir", str(bare), "show-ref", check=False).stdout
+    child = repo.git(
+        "commit-tree", tree, "-p", "HEAD", "-m", "Initial commit"
+    ).stdout.strip()
+    repo.git("update-ref", "refs/heads/master", child, "HEAD")
+    assert (
+        repo.git(
+            "push", "--dry-run", str(bare), "master:master", check=False
+        ).returncode
+        != 0
+    )
+
+
+def test_pushed_metadata_and_tree_still_checked(repo):
+    tree = repo.git("write-tree").stdout.strip()
+
+    def push(oid):
+        data = f"refs/heads/master {oid} refs/heads/master {'0' * len(oid)}\n"
+        return repo.cli("pre-push", data=data, check=False)
+
+    for role in ("AUTHOR", "COMMITTER"):
+        bad = "member@" + "example.invalid"
+        oid = repo.git(
+            "commit-tree", tree, "-m", "Initial commit", env={f"GIT_{role}_EMAIL": bad}
+        ).stdout.strip()
+        rejected = push(oid)
+        assert rejected.returncode == 1
+        assert digest(bad) in rejected.stdout
+        assert bad not in rejected.stdout + rejected.stderr
+    blob = repo.git("hash-object", "-w", "--stdin", data="value").stdout.strip()
+    banned = repo.git(
+        "mktree", "-z", data=f"100644 blob {blob}\told.md\0"
+    ).stdout.strip()
+    oid = repo.git("commit-tree", banned, "-m", "Initial commit").stdout.strip()
+    assert "old.md" in push(oid).stdout
+    for title, body in [
+        ("Initial commit", "extra"),
+        ("feat: edit sample", "# CoPiLoT"),
+        (
+            "feat: edit sample",
+            "# ------------------------ >8 ------------------------\nVelvet Quasar",
+        ),
+    ]:
+        oid = repo.git("commit-tree", tree, "-m", title, "-m", body).stdout.strip()
+        assert push(oid).returncode == 1
