@@ -139,6 +139,7 @@ def test_allowed_json_and_setup_dry_run(repo):
         repo.path,
     ).stdout
     assert "filter.slstrip.required=true" in output
+    assert "filter.slstrip.smudge=cat" in output
     assert "sweetlands.requireDenylist=true" in output
     assert "sweetlands.expectedEmail=fixture@users.noreply.github.com" in output
     assert configuration.read_bytes() == before

@@ -29,6 +29,7 @@ def main():
     settings = {
         "core.hooksPath": (root / "tools/git/hooks").as_posix(),
         "filter.slstrip.clean": f"uv run --no-project python {driver} %f",
+        "filter.slstrip.smudge": "cat",
         "filter.slstrip.required": "true",
         "sweetlands.expectedAuthor": author,
     }

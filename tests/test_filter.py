@@ -94,3 +94,15 @@ def test_invalid_source_is_never_staged(repo):
     repo.write("bad.py", "if (\n")
     assert repo.git("add", "bad.py", check=False).returncode != 0
     assert not repo.git("ls-files", "bad.py").stdout
+
+
+def test_checkout_of_filtered_files(repo, tmp_path):
+    repo.write("mod.py", "x = 1  # note\n")
+    repo.git("add", "mod.py", ".gitattributes")
+    repo.git("commit", "-q", "-m", "feat: add module\n\n모듈 추가")
+    other = tmp_path / "second worktree"
+    repo.git("worktree", "add", "-q", "--detach", str(other), "HEAD")
+    assert (other / "mod.py").read_bytes() == b"x = 1\n"
+    (repo.path / "mod.py").unlink()
+    repo.git("checkout", "--", "mod.py")
+    assert (repo.path / "mod.py").read_bytes() == b"x = 1\n"
