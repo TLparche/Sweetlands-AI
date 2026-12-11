@@ -16,8 +16,16 @@ class SoloEffects:
         ):
             for i in np.flatnonzero(self.state.tableau[p]):
                 self.card_abilities(i, e.trigger)
-        elif e.op == "build":
-            self.schedule(Frame("BUILD", p, (None, *e.kinds), e.max, e.min or 0))
+        elif e.op in ("build", "build_on"):
+            self.schedule(
+                Frame(
+                    "BUILD",
+                    p,
+                    (None, getattr(e, "terrain", None), *e.kinds),
+                    e.max,
+                    e.min or 0,
+                )
+            )
         elif e.op == "rabbit":
             n = self.amount(p, e.n)
             if n:
@@ -59,7 +67,11 @@ class SoloEffects:
                 effect, space = args
                 self.schedule(
                     Frame(
-                        "BUILD", 0, (space, *effect.kinds), effect.max, effect.min or 0
+                        "BUILD",
+                        0,
+                        (space, getattr(effect, "terrain", None), *effect.kinds),
+                        effect.max,
+                        effect.min or 0,
                     )
                 )
             case "row_rewards":
@@ -114,6 +126,10 @@ class SoloEffects:
                 self.schedule(*frames, stage("industry_end"))
             case "card_bonus":
                 self.card_abilities(args[0], "on:industry_bonus")
+            case "offer_repeat":
+                effect, left = args
+                if left and self.can_pay(0, effect.cost):
+                    self.schedule(decision("repeat", effect, left))
             case _:
                 raise ValueError(f"unknown solo stage {name}")
 
@@ -128,11 +144,15 @@ class SoloEffects:
         if self.procedure.card_effects == "skip":
             if abilities:
                 self.state.log.append((0, "skip." + trigger, card.id))
+        elif trigger == "immediate" and len(abilities) > 1:
+            self.schedule(decision("ability_order", tuple(enumerate(abilities))))
         else:
             self.schedule(*(Frame("ABILITY", 0, (a,)) for a in abilities))
 
     def install_groups(self, i, free):
         spec, s = self.spec, self.state
+        if any(a.trigger == "pass" for a in self.rules.cards[i].abilities):
+            return
         cost = max(
             0, spec.settings.install_price + self.modifier(0, "automate.diamond_cost")
         )
@@ -150,6 +170,10 @@ class SoloEffects:
     def special_effect(self, e):
         s, spec = self.state, self.spec
         match e.op:
+            case "optional_repeat":
+                self.schedule(stage("offer_repeat", e, self.amount(0, e.max)))
+            case "search_cards":
+                self.search_next(e, e.n, ())
             case "mixed_placement":
                 self.schedule(decision("mixed", e, e.terrain.max, e.road.max))
             case "move_support":
@@ -218,7 +242,16 @@ class SoloEffects:
 
     def solo_choices(self, name, *args):
         spec, s = self.spec, self.state
-        if name == "mixed":
+        if name == "search":
+            yield from (
+                ("search", self.rules.cards[i].id) for i in self.search_matches(args[0])
+            )
+        elif name == "repeat":
+            yield ("accept",)
+            yield ("decline",)
+        elif name == "ability_order":
+            yield from (("ability", str(i)) for i, _ in args[0])
+        elif name == "mixed":
             e, tiles, roads = args
             if tiles and next(
                 self._targets(Frame("PLACE_TERRAIN", 0, tuple(e.terrain.types))), None
@@ -272,6 +305,30 @@ class SoloEffects:
         s, spec = self.state, self.spec
         value = option[-1]
         match name:
+            case "search":
+                effect, left = args
+                i = spec.index["cards"][value]
+                s.draw_pile[i] -= 1
+                s.hand[0, i] += 1
+                self.search_next(effect, left - 1, ())
+            case "repeat":
+                effect, left = args
+                if value == "accept":
+                    self.schedule(
+                        Frame("EFFECT", 0, (effect.effect,)),
+                        stage("offer_repeat", effect, left - 1),
+                    )
+                    self._bill(0, effect.cost)
+            case "ability_order":
+                entries = args[0]
+                selected = int(value)
+                remaining = tuple((i, a) for i, a in entries if i != selected)
+                self.schedule(
+                    Frame("ABILITY", 0, (dict(entries)[selected],)),
+                    decision("ability_order", remaining)
+                    if len(remaining) > 1
+                    else Frame("ABILITY", 0, (remaining[0][1],)),
+                )
             case "mixed":
                 e, tiles, roads = args
                 if value != "decline":
