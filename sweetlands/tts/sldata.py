@@ -18,6 +18,17 @@ def event_id(space, slot):
     return f"board.{space}.{slot}"
 
 
+def lua_effects(value):
+    if isinstance(value, list):
+        return [lua_effects(v) for v in value]
+    if not isinstance(value, dict):
+        return value
+    if value.get("op") == "mixed_placement":
+        parts = [value[k] for k in ("terrain", "road") if k in value]
+        return {"op": "seq", "effects": lua_effects(parts)}
+    return {k: lua_effects(v) for k, v in value.items()}
+
+
 def build_sldata(root):
     root = Path(root)
     rules = load_ruleset(effective_dir(root))
@@ -41,9 +52,12 @@ def build_sldata(root):
         slots = {
             s["id"]: {"cost": s["cost"], "rewards": s["rewards"]} for s in row["slots"]
         }
+        cost = list(row["cost"])
+        if row.get("build_surcharge"):
+            cost.append({"op": "pay", "res": row["build_surcharge"]})
         spaces[space.id] = {
-            "cost": row["cost"],
-            "rewards": row["rewards"],
+            "cost": cost,
+            "rewards": lua_effects(row["rewards"]),
             "slots": slots,
         }
         for slot in slots:

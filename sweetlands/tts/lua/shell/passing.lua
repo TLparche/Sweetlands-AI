@@ -26,7 +26,8 @@ local function board_counts(snapshot, graph, config)
     local cells = board.index(snapshot)
     local visited, connected, buildings, terrain = {}, {}, {}, {}
     local m = {city_components=0, connected_ports=0, largest_terrain_count=0,
-        placed_buildings=0, placed_rabbits=0, placed_terrain=0, placed_roads=#snapshot.roads}
+        placed_buildings=0, placed_rabbits=0, placed_terrain=0, placed_roads=#snapshot.roads,
+        cap_city_score=config.cap_city_score == false and 0 or 1}
     for _, h in ipairs(snapshot.hexes) do
         if h.building then
             buildings[h.building] = (buildings[h.building] or 0) + 1
