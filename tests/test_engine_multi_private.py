@@ -1,7 +1,6 @@
 import gzip
 import json
 import random
-from pathlib import Path
 
 import pytest
 
@@ -16,16 +15,16 @@ from sweetlands.tts.sldata_engine import build_engine_data
 pytestmark = pytest.mark.private
 
 
-@pytest.fixture(scope="module", params=("ruleset-stage", "work/t22a/ruleset-stage"))
-def spec(request):
-    path = private_dir() / request.param
+@pytest.fixture(scope="module")
+def spec():
+    path = private_dir() / "ruleset-stage"
     if not path.is_dir():
         pytest.skip("stage unavailable")
     return SoloSpec(load_ruleset(path))
 
 
 def test_replay_solo_reference(spec):
-    folder = private_dir() / "work" / "t22b" / "golden"
+    folder = private_dir() / "scenarios" / "solo-golden"
     if not folder.is_dir():
         pytest.skip("solo reference unavailable")
     expected = json.loads((folder / "engine.json").read_bytes())
@@ -47,32 +46,12 @@ def test_replay_solo_reference(spec):
         assert game.score_breakdown() == record["breakdown"]
 
 
-def test_wire_bytes():
-    root = private_dir()
-    stage = root / "work/t22a/ruleset-stage"
-    if not stage.is_dir():
-        pytest.skip("multiplayer stage unavailable")
-
-    def wire(path: Path):
-        return json.dumps(
-            build_engine_data(load_ruleset(path)),
-            ensure_ascii=False,
-            separators=(",", ":"),
-        ).encode()
-
-    assert wire(root / "ruleset-stage") == wire(stage)
-
-
 @pytest.mark.parametrize("players", (2, 3, 4))
 def test_multiplayer_completion(players):
-    root = private_dir()
-    stage = root / "work/t22a/ruleset-stage"
-    if not stage.is_dir():
-        stage = root / "ruleset-stage"
-    rules = load_ruleset(stage)
+    rules = load_ruleset(private_dir() / "ruleset-stage")
     if not rules.setup_by_players:
         pytest.skip("multiplayer stage unavailable")
-    game = MultiGame(rules, 17, players, allow_duplicate_characters=players == 4)
+    game = MultiGame(rules, 17, players, allow_duplicate_characters=players > len(rules.characters))
     rng = random.Random(17)
     for _ in range(5000):
         if game.is_terminal():
