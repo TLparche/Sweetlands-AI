@@ -225,12 +225,17 @@ local global_object = {UI = ui()}
 function global_object.call(name, params) return assert(_G[name], "unknown global")(params) end
 local players = setmetatable({}, {__index = function(t, color)
     local player = {color = color, seated = false}
-    function player.getHandObjects()
-        local hand = {}
-        for guid, state in pairs(specs) do
-            if state.hand == color then hand[#hand+1] = objects[guid] end
+    for _, zone in pairs(specs) do
+        if zone.hand_color == color then
+            function player.getHandObjects()
+                local hand = {}
+                for guid, state in pairs(specs) do
+                    if state.hand == color then hand[#hand+1] = objects[guid] end
+                end
+                return hand
+            end
+            break
         end
-        return hand
     end
     function player.pingTable(p) player.ping = vector(p) end
     rawset(t, color, player)

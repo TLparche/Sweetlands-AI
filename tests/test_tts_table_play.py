@@ -28,6 +28,8 @@ def spec(obj):
         result["zone_size"] = {
             axis.lower(): transform["scale" + axis] for axis in "XYZ"
         }
+    if kind == "HandTrigger":
+        result["hand_color"] = obj["FogColor"]
     if "ContainedObjects" in obj:
         result.update(
             contents=[spec(o) for o in obj["ContainedObjects"]],
