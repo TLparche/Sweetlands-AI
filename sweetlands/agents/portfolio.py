@@ -12,22 +12,26 @@ from .simulation import public_clone
 from .strategy import StrategyAgent, _Decision
 
 
-@lru_cache(maxsize=16)
-def goal_distances(spec):
-    groups = [*spec.ports, *(cells for cells, _ in spec.draw_zones)]
+def _distances(neighbors, groups):
     distances = []
     for group in groups:
-        values = np.full(len(spec.hexes), len(spec.hexes), dtype=int)
+        values = np.full(len(neighbors), len(neighbors), dtype=int)
         frontier = deque(group)
         values[list(group)] = 0
         while frontier:
             h = frontier.popleft()
-            for n in spec.neighbors[h]:
+            for n in neighbors[h]:
                 if values[n] > values[h] + 1:
                     values[n] = values[h] + 1
                     frontier.append(n)
         distances.append(values)
-    return np.asarray(distances).reshape(len(groups), len(spec.hexes))
+    return np.asarray(distances).reshape(len(distances), len(neighbors))
+
+
+@lru_cache(maxsize=16)
+def goal_distances(spec):
+    groups = [*spec.ports, *(cells for cells, _ in spec.draw_zones)]
+    return _distances(spec.neighbors, groups)
 
 
 def remaining_distances(game):

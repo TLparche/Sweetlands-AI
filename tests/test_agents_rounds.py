@@ -7,7 +7,7 @@ from test_agents_portfolio import turn
 from test_agents_strategy import profile
 
 from sweetlands.agents.improvement import ImprovedAgent
-from sweetlands.agents.rounds import RoundPlanner
+from sweetlands.agents.rounds import RoundPlanner, _zone_gaps
 from sweetlands.engine import CHANCE
 from sweetlands.engine.solo import SoloGame
 from sweetlands.eval import cli
@@ -135,6 +135,18 @@ def test_repeated_card_effect_counts_current_public_tags():
         == 3
     )
     assert decision.effect(Repeat(op="repeat", times=1, effect=gain)) == 2
+
+
+def test_zone_needs_both_terrain_and_a_road():
+    game = turn()
+    cells, edges = game.spec.draw_zones[0]
+    cell = next(h for h in cells if h not in game.spec.capitals)
+    game.state.terrain[0, cell] = 0
+    land, road = _zone_gaps(game)
+    assert land[0] == 0 and road[0] > 0
+    game.state.roads[0, next(iter(edges))] = True
+    land, road = _zone_gaps(game)
+    assert land[0] == road[0] == 0
 
 
 def test_terminal_search_can_use_round_planner_without_changing_its_sample_rng():

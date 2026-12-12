@@ -1,7 +1,7 @@
 import json
 from collections import Counter
 from copy import copy
-from functools import cached_property
+from functools import cached_property, lru_cache
 from pathlib import Path
 from time import perf_counter
 
@@ -9,13 +9,65 @@ import numpy as np
 
 from sweetlands.engine import CHANCE
 
-from .portfolio import PlanAgent, _PlanDecision
+from .portfolio import (
+    PlanAgent,
+    _distances,
+    _PlanDecision,
+    goal_distances,
+    remaining_distances,
+)
 from .simulation import public_clone
 
 
+@lru_cache(maxsize=16)
+def _zone_edges(spec):
+    return _distances(spec.edge_neighbors, (edges for _, edges in spec.draw_zones))
+
+
+def _zone_gaps(game):
+    s, spec = game.state, game.spec
+    land = remaining_distances(game)[len(spec.ports) :]
+    edges = _zone_edges(spec)
+    road = np.full(len(edges), len(spec.edges), dtype=int)
+    if spec.start_edges:
+        road = 1 + edges[:, list(spec.start_edges)].min(axis=1)
+    if s.roads[0].any():
+        road = np.minimum(road, edges[:, s.roads[0]].min(axis=1))
+    return land, road
+
+
 class _RoundDecision(_PlanDecision):
+    @cached_property
+    def zone_steps(self):
+        land, road = _zone_gaps(self.g)
+        pending = ~self.s.active_zones
+        land, road = land[pending], road[pending]
+        nearest = (land + road).min()
+        cells = goal_distances(self.spec)[len(self.spec.ports) :][pending]
+        edges = _zone_edges(self.spec)[pending]
+        return (
+            nearest - (np.minimum(land[:, None], cells) + road[:, None]).min(axis=0),
+            nearest - (np.minimum(road[:, None], edges) + land[:, None]).min(axis=0),
+        )
+
     def priority(self, key):
         value = super().priority(key)
+        if (
+            self.stage.get("zone_step")
+            and key[0] in ("terrain", "road")
+            and self.s.active_zones.sum()
+            < min(len(self.spec.draw_zones), self.stage["zone_target"])
+        ):
+            if key[0] == "terrain":
+                value += (
+                    self.stage["zone_step"]
+                    * self.zone_steps[0][self.spec.hexes[key[1]]]
+                )
+            else:
+                value += (
+                    self.stage["zone_step"]
+                    * self.zone_steps[1][self.spec.edges[key[1]]]
+                )
         if not self.stage.get("flip_value"):
             return value
         if key[0] == "terrain":
@@ -201,6 +253,11 @@ class RoundPolicy(PlanAgent):
         following = ch["goals"][round_number]
         weights = self.profile["goal_weights"]
         result = stage["score_weight"] * score
+        if stage.get("zone_ready") and spec.draw_zones:
+            land, road = _zone_gaps(game)
+            result -= (
+                stage["zone_ready"] * np.sort(land + road)[: stage["zone_target"]].sum()
+            )
         for key in dict.fromkeys((*current, *following)):
             kind, _, item = key.partition(":")
             if kind == "building":
