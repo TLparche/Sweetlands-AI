@@ -7,12 +7,14 @@ from .harness import evaluate, format_table
 
 def main(argv=None):
     parser = argparse.ArgumentParser(description="Evaluate solo policies")
-    parser.add_argument("--ruleset", type=Path, default=TOY)
+    parser.add_argument("--ruleset", type=Path)
     parser.add_argument(
         "--factory", help="module:builder accepting (ruleset, character_id)"
     )
     parser.add_argument(
-        "--agent", choices=("random", "greedy", "rollout", "policy", "search"), default="random"
+        "--agent",
+        choices=("random", "greedy", "rollout", "policy", "search"),
+        default="random",
     )
     selection = parser.add_mutually_exclusive_group()
     selection.add_argument("--seeds", type=int, nargs="+")
@@ -29,8 +31,17 @@ def main(argv=None):
     )
     parser.add_argument("--output", type=Path, required=True)
     args = parser.parse_args(argv)
-    if args.agent in ("policy", "search") and not args.checkpoint:
-        parser.error("checkpoint agents require --checkpoint")
+    if args.agent in ("policy", "search"):
+        if not args.checkpoint:
+            parser.error("checkpoint agents require --checkpoint")
+        if args.ruleset is None:
+            from sweetlands.paths import private_dir
+            from sweetlands.ruleset.stage import effective_dir
+
+            args.ruleset = effective_dir(private_dir())
+        args.factory = args.factory or "sweetlands.engine.solo:build_factory"
+    else:
+        args.ruleset = args.ruleset or TOY
     seeds = args.seeds or range(args.seed, args.seed + args.games)
     try:
         check_output(args.ruleset, args.output)
