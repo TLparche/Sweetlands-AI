@@ -31,9 +31,14 @@ def restore(path, game, device):
     ):
         raise ValueError("checkpoint and engine specification differ")
     if "plan_hints" in info:
+        from sweetlands.engine.solo import SoloGame
+
         from .plan_features import PlanEncoder
 
         encode = PlanEncoder(game.spec, info["plan_hints"])
+        available = info["plan_hints"]["fixed"]
+        if game.rules.characters[game.state.characters[0]].id not in available:
+            game = SoloGame(game.spec, 0, character=next(iter(available)))
     else:
         encode = Encoder(game.spec)
     model = Network(
@@ -62,10 +67,7 @@ class CheckpointAgent:
         self.rng = np.random.default_rng(0)
         self.bundle = None
 
-    def select_game_action(self, game):
-        from collections import Counter
-        from time import perf_counter
-
+    def _load(self, game):
         if self.bundle is None:
             torch.set_num_threads(1)
             self.bundle = _cached(
@@ -75,7 +77,19 @@ class CheckpointAgent:
                 self.device,
                 game.spec,
             )
-        model, encode, info = self.bundle
+        return self.bundle
+
+    def ranked_actions(self, game):
+        model, encode, _ = self._load(game)
+        row = encode(game)
+        (pred,) = model.predict([row])
+        return row["actions"][np.argsort(-pred[0], kind="stable")].tolist()
+
+    def select_game_action(self, game):
+        from collections import Counter
+        from time import perf_counter
+
+        model, encode, info = self._load(game)
         start = perf_counter()
         row = encode(game)
         (pred,) = model.predict([row])

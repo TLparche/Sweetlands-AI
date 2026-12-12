@@ -131,7 +131,7 @@ class PlanAgent(StrategyAgent):
         return _PlanDecision(game, self.profile)
 
 
-def terminal_sample(game, policy, seed, action=None, deadline=None):
+def terminal_sample(game, policy, seed, action=None, deadline=None, stats=None):
     child = public_clone(game)
     child.state.rng.bit_generator.state = np.random.PCG64(seed).state
     if action is not None:
@@ -142,6 +142,8 @@ def terminal_sample(game, policy, seed, action=None, deadline=None):
         if child.current_actor == CHANCE:
             child.sample_chance()
         else:
+            if stats is not None and child.state.stack[-1].kind == "TURN":
+                stats["continuation_turns"] += 1
             child.apply(policy.select_game_action(child))
     return float(child.scores()[0])
 

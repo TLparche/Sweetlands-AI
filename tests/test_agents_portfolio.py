@@ -70,7 +70,7 @@ def test_halving_uses_matching_terminal_samples(monkeypatch):
     assert len(options) >= 2
     traces = defaultdict(list)
 
-    def score(state, policy, seed, action, deadline):
+    def score(state, policy, seed, action, deadline, stats):
         traces[action].append(seed)
         return float(action == options[-1])
 
@@ -81,3 +81,26 @@ def test_halving_uses_matching_terminal_samples(monkeypatch):
     assert agent.stats["rollouts"] == sum(map(len, traces.values()))
     with pytest.raises(ValueError):
         ImprovedAgent(0, config(), seconds=0)
+
+
+def test_incomplete_pair_keeps_base_move_and_guided_candidates(monkeypatch):
+    game = turn()
+    base = PortfolioAgent(0, config()).policy(game)
+    first = base.select_game_action(game)
+    options = base.ranked_actions(game)
+
+    class Prior:
+        def ranked_actions(self, state):
+            return list(reversed(options))
+
+    seen = []
+
+    def limited(state, policy, seed, action, deadline, stats):
+        seen.append(action)
+        return 100 if len(seen) == 1 else None
+
+    monkeypatch.setattr("sweetlands.agents.improvement.terminal_sample", limited)
+    agent = ImprovedAgent(0, config(), prior=Prior(), candidates=2)
+    assert agent.select_game_action(game) == first
+    assert seen == [first, options[-1]]
+    assert agent.stats["fallbacks"] == 1

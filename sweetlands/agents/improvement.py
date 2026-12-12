@@ -17,6 +17,7 @@ class ImprovedAgent(PortfolioAgent):
         candidates=4,
         samples=8,
         frames=("TURN",),
+        prior=None,
     ):
         super().__init__(seed, config, selection=selection)
         if not np.isfinite(seconds) or seconds <= 0 or min(candidates, samples) < 2:
@@ -27,14 +28,20 @@ class ImprovedAgent(PortfolioAgent):
         self.candidates = candidates
         self.samples = samples
         self.frames = frozenset(frames)
+        self.prior = prior
         self.stats = Counter()
 
     def select_game_action(self, game):
         policy = self.policy(game)
         if game.state.stack[-1].kind not in self.frames:
-            return policy.select_game_action(game)
+            return (self.prior or policy).select_game_action(game)
         deadline = perf_counter() + self.seconds
-        active = policy.ranked_actions(game)[: self.candidates]
+        if self.prior is None:
+            active = policy.ranked_actions(game)[: self.candidates]
+        else:
+            first = policy.select_game_action(game)
+            ranked = self.prior.ranked_actions(game)
+            active = [first, *(a for a in ranked if a != first)][: self.candidates]
         if len(active) == 1:
             return active[0]
         self.stats["roots"] += 1
@@ -47,7 +54,9 @@ class ImprovedAgent(PortfolioAgent):
                 seed = self.rng.integers(2**63 - 1)
                 scores = {}
                 for action in active:
-                    score = terminal_sample(game, policy, seed, action, deadline)
+                    score = terminal_sample(
+                        game, policy, seed, action, deadline, self.stats
+                    )
                     if score is None:
                         self.stats["deadlines"] += 1
                         break

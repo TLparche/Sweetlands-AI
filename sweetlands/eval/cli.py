@@ -12,7 +12,11 @@ from .harness import evaluate, format_table
 from .multi import evaluate_multi
 
 
-def _plan_agent(cls, profile, selection, extra, game_seed):
+def _plan_agent(cls, profile, selection, extra, checkpoint, game_seed):
+    if checkpoint:
+        from sweetlands.learn.checkpoint import CheckpointAgent
+
+        extra = {**extra, "prior": CheckpointAgent(0, path=checkpoint)}
     return cls(0, profile, selection=selection, **extra)
 
 
@@ -110,6 +114,16 @@ def main(argv=None):
             if args.characters or args.allow_duplicate_characters:
                 raise ValueError("seat configuration requires multiplayer evaluation")
             digest, factories = character_factories(args.ruleset, args.factory)
+            if args.agent in ("policy", "search"):
+                import torch
+
+                info = torch.load(
+                    args.checkpoint, map_location="cpu", weights_only=True
+                )["info"]
+                if "plan_hints" in info:
+                    factories = {
+                        ch: factories[ch] for ch in info["plan_hints"]["fixed"]
+                    }
             if configured:
                 from sweetlands.agents.improvement import ImprovedAgent
                 from sweetlands.agents.portfolio import PortfolioAgent
@@ -135,7 +149,12 @@ def main(argv=None):
                         else {}
                     )
                     options["make_agent"] = partial(
-                        _plan_agent, cls, profile, args.plan_selection, extra
+                        _plan_agent,
+                        cls,
+                        profile,
+                        args.plan_selection,
+                        extra,
+                        args.checkpoint if args.agent == "improved" else None,
                     )
             result = evaluate(
                 factories, seeds, ruleset_hash=digest, rollouts=args.rollouts, **options

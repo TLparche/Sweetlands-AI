@@ -15,7 +15,7 @@ from sweetlands.engine.solo import SoloGame, SoloSpec
 from sweetlands.eval.common import check_output, save_json
 from sweetlands.ruleset import load_ruleset
 
-from .checkpoint import save
+from .checkpoint import CheckpointAgent, save
 from .features import structure
 from .model import Network, batch, bin_edges
 from .plan_features import PlanEncoder, plan_hints
@@ -59,6 +59,9 @@ def collect(
             if teachers:
                 base = teachers[i]
                 phase = game.state.stack[-1].kind
+                if improved and phase == "TURN" and improved[i].plan_id is None:
+                    base.policy(game)
+                    improved[i].plan_id = base.plan_id
                 if (
                     improved
                     and phase == "TURN"
@@ -145,6 +148,7 @@ def main(argv=None):
     p.add_argument("--seed", type=int, default=0)
     p.add_argument("--seconds", type=float, default=0.5)
     p.add_argument("--rollout-labels", type=int, default=5)
+    p.add_argument("--expert-games", type=int, default=0)
     p.add_argument("--device", choices=("cpu", "cuda"), default="cuda")
     args = p.parse_args(argv)
     if (
@@ -152,7 +156,7 @@ def main(argv=None):
         or len(args.games) < 2
     ):
         p.error("expected positive sizes and at least two iterations")
-    if args.offset < 0 or args.rollout_labels < 1:
+    if args.offset < 0 or args.rollout_labels < 1 or args.expert_games < 0:
         p.error("invalid seed offset or rollout label budget")
     config = json.loads(args.portfolio.read_bytes())
     panels = json.loads(args.panels.read_bytes())
@@ -160,7 +164,8 @@ def main(argv=None):
         p.error("an open train/dev panel is required")
     chars = list(config["fixed"])
     train_jobs = []
-    for i in range(sum(args.games)):
+    schedule = args.games + ([args.expert_games] if args.expert_games else [])
+    for i in range(sum(schedule)):
         ch = chars[i % len(chars)]
         train_jobs.append(
             (ch, panels["train"][ch][args.offset + i // len(chars)], i + args.seed)
@@ -192,15 +197,26 @@ def main(argv=None):
     model = None
     data, history = [], []
     cursor = 0
-    for iteration, count in enumerate(args.games):
-        slow = iteration == len(args.games) - 1
+    for iteration, count in enumerate(schedule):
+        expert = iteration == len(args.games)
+        slow = iteration >= len(args.games) - 1
 
         def teacher(seed):
             return PortfolioAgent(seed, config, selection=args.selection)
 
-        def rollout(seed):
+        def rollout(seed, iteration=iteration, expert=expert):
+            prior = (
+                CheckpointAgent(seed, path=args.output / f"student-{iteration - 1}.pt")
+                if expert
+                else None
+            )
             return ImprovedAgent(
-                seed, config, selection=args.selection, seconds=args.seconds
+                seed,
+                config,
+                selection=args.selection,
+                seconds=args.seconds,
+                prior=prior,
+                candidates=2 if expert else 4,
             )
 
         training = []
@@ -258,7 +274,11 @@ def main(argv=None):
             {
                 "iteration": iteration,
                 "examples": len(data),
-                "teacher": "rollout" if slow else "portfolio",
+                "teacher": "student_prior"
+                if expert
+                else "rollout"
+                if slow
+                else "portfolio",
                 "loss": loss,
                 "training": training,
                 "dev": dev,
