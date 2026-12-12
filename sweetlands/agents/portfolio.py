@@ -232,6 +232,8 @@ class PlanAgent(StrategyAgent):
 def terminal_sample(game, policy, seed, action=None, deadline=None, stats=None):
     child = public_clone(game)
     child.state.rng.bit_generator.state = np.random.PCG64(seed).state
+    if hasattr(policy, "for_sample"):
+        policy = policy.for_sample(seed, deadline)
     if action is not None:
         child.apply(action)
     while not child.is_terminal():

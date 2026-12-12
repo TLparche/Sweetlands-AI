@@ -1,0 +1,188 @@
+import json
+from functools import partial
+
+import numpy as np
+import pytest
+from test_agents_portfolio import turn
+from test_agents_strategy import profile
+
+from sweetlands.agents.improvement import ImprovedAgent
+from sweetlands.agents.rounds import RoundPlanner
+from sweetlands.engine import CHANCE
+from sweetlands.engine.solo import SoloGame
+from sweetlands.eval import cli
+from sweetlands.ruleset.dsl import Count, Points, Repeat
+
+
+def settings():
+    p = profile("arch")
+    p.update(
+        goal_weights={"posts": 8},
+        resource_weights={"ore": 1},
+        stock_targets={"ore": 2},
+        card_stars={"note": [3, 1]},
+        install_colors={"violet": 2, "other": -1},
+        discount_tile="tau",
+        automation="violet",
+    )
+    p["weights"].update(build_deficit=0, star=2, neutral_star=1, automation=0)
+    p["characters"]["guest"].update(
+        goals=[{"posts": 1}, {"posts": 2}], finish_tracks=[], pass_support_round=1
+    )
+    for stage in p["rounds"]:
+        stage.update(
+            build_target=0,
+            key_spaces=[],
+            card_bonus=0,
+            triggers=[],
+            pass_card=0,
+            reserve=2,
+            stock_weight=1,
+            next_weight=0.5,
+            score_weight=1,
+            site_value=1,
+            hand_value=1,
+            site_cap=2,
+            hand_cap=2,
+        )
+    p["weights"]["discount_tile"] = 9
+    return {
+        "fixed": {"guest": "example"},
+        "plans": {"example": p},
+        "search": {"seconds": 1, "candidates": 4, "samples": 1},
+    }
+
+
+def test_search_reaches_next_round_and_cannot_read_real_draw_order(monkeypatch):
+    game = turn()
+    hidden = game.clone()
+    hidden.state.rng.random(8)
+    hidden.state.deck_top[0] = 0
+    for state in (game, hidden):
+        planner = RoundPlanner(7, settings())
+        before = state.state_hash()
+        policy = planner.policy(state)
+        observed = []
+        original = policy.round_value
+
+        def observe(child, round_number, observed=observed, original=original):
+            observed.append(
+                (round_number, child.state.round, child.state.stack[-1].kind)
+            )
+            return original(child, round_number)
+
+        monkeypatch.setattr(policy, "round_value", observe)
+        ranked = planner.ranked_actions(state)
+        assert observed and set(observed) == {(1, 2, "TURN")}
+        assert set(ranked) == set(state.legal_actions())
+        if state is game:
+            expected = ranked
+        assert ranked == expected
+        assert state.state_hash() == before
+
+
+def test_round_goals_saturate_and_terminal_value_is_raw():
+    game = turn()
+    plan = RoundPlanner(0, settings()).policy(game)
+    state = game.state
+    state.buildings[0].fill(-1)
+    value = plan.round_value(game, 1)
+    cells = list(game.spec.hexes.values())
+    for h in cells[:3]:
+        state.buildings[0, h] = game.spec.index["buildings"]["post"]
+    state.flipped.fill(False)
+    before = plan.round_value(game, 1)
+    state.buildings[0, cells[2]] = -1
+    assert plan.round_value(game, 1) == before
+    assert before >= value + 8
+    while not game.is_terminal():
+        if game.current_actor == CHANCE:
+            game.sample_chance()
+        elif game.state.stack[-1].kind == "TURN":
+            game.apply(game.layout.encode("pass"))
+        else:
+            game.apply(plan.select_game_action(game))
+    assert plan.round_value(game, 2) == float(game.scores()[0])
+
+
+def test_repeated_card_effect_counts_current_public_tags():
+    game = turn()
+    app = RoundPlanner(0, settings()).policy(game)
+    app.profile["weights"]["repeat"] = 1.5
+    decision = app.decision(game)
+    game.state.buildings[0, 0] = game.spec.index["buildings"]["post"]
+    gain = Points(op="points", kind="live", q=2)
+    assert (
+        decision.effect(Repeat(op="repeat", times=Count(count="posts"), effect=gain))
+        == 3
+    )
+    assert decision.effect(Repeat(op="repeat", times=1, effect=gain)) == 2
+
+
+def test_terminal_search_can_use_round_planner_without_changing_its_sample_rng():
+    planner = RoundPlanner(8, settings())
+    agent = ImprovedAgent(4, base=planner, seconds=0.4)
+    game = turn()
+    assert agent.policy(game) is planner
+    assert agent.select_game_action(game) in game.legal_actions()
+    one = planner.for_sample(19, 10)
+    two = planner.for_sample(19, 10)
+    assert one.rng.integers(10000) == two.rng.integers(10000)
+    assert planner.deadline is None
+    with pytest.raises(ValueError):
+        RoundPlanner(0, settings(), seconds=np.nan)
+
+
+def test_paid_installation_leaves_reserved_diamonds_and_free_choice_uses_color():
+    game = turn()
+    plan = RoundPlanner(0, settings()).policy(game)
+    plan.profile["characters"]["guest"]["finish_tracks"] = ["field", "ridge"]
+    idx = game.spec.index["cards"]["note"]
+    game.state.hand[0, idx] = 1
+    game.apply(game.layout.encode("card", "note"))
+    assert game.layout.decode(plan.select_game_action(game)) == ("procedure", "decline")
+    game.state.stack[-1] = game.decision("install", idx, True)
+    assert game.layout.decode(plan.select_game_action(game)) == (
+        "procedure",
+        "install",
+        "left",
+    )
+    game.state.stack[-1] = game.decision("install", idx, False)
+    game.state.diamonds[0] += 1
+    assert game.layout.decode(plan.select_game_action(game)) == (
+        "procedure",
+        "install",
+        "left",
+    )
+
+
+@pytest.mark.parametrize("name", ["round", "round-improved"])
+def test_round_policy_evaluation_entry_point(tmp_path, monkeypatch, name):
+    config = tmp_path / "profile.json"
+    config.write_text(json.dumps(settings()), encoding="utf8")
+    output = tmp_path / "result.json"
+    factory = partial(SoloGame, turn().spec)
+    monkeypatch.setattr(
+        cli, "character_factories", lambda *_: ("toy", {"guest": factory})
+    )
+    assert (
+        cli.main(
+            [
+                "--agent",
+                name,
+                "--strategy-config",
+                str(config),
+                "--ruleset",
+                str(tmp_path),
+                "--decision-seconds",
+                "0.01",
+                "--output",
+                str(output),
+            ]
+        )
+        == 0
+    )
+    report = json.loads(output.read_bytes())
+    assert report["agent"] == name
+    assert report["decision_seconds"] == 0.01
+    assert report["overall"]["games"] == 1

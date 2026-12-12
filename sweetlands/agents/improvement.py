@@ -33,6 +33,8 @@ class TerminalSearch:
         if game.state.stack[-1].kind not in self.frames:
             return (self.prior or policy).select_game_action(game)
         deadline = perf_counter() + self.seconds
+        if hasattr(policy, "for_sample"):
+            policy = policy.for_sample(None, deadline)
         if self.prior is None:
             active = policy.ranked_actions(game)[: self.candidates]
         else:
@@ -78,10 +80,20 @@ class TerminalSearch:
 
 
 class ImprovedAgent(PortfolioAgent):
-    def __init__(self, seed, config, *, selection="fixed", **limits):
-        super().__init__(seed, config, selection=selection)
+    def __init__(self, seed, config=None, *, base=None, selection="fixed", **limits):
+        if (base is None) == (config is None):
+            raise ValueError("supply one base policy or portfolio configuration")
+        self.base = base
+        if base is None:
+            super().__init__(seed, config, selection=selection)
+        else:
+            self.rng = np.random.default_rng(seed)
+            self.plan_id = None
         self.search = TerminalSearch(self.rng, **limits)
         self.stats = self.search.stats
+
+    def policy(self, game):
+        return self.base if self.base is not None else super().policy(game)
 
     def select_game_action(self, game):
         return self.search.select(game, self.policy(game))
