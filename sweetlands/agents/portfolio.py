@@ -60,7 +60,22 @@ class _PlanDecision(_Decision):
         score = super().priority(key)
         if key[0] == "terrain":
             score += self.locations[self.spec.hexes[key[1]]]
+            if self.stage.get("terrain_reward"):
+                score += self.stage["terrain_reward"] * self.face_values[key[2]]
         return score
+
+    @cached_property
+    def face_values(self):
+        return {
+            k: max(
+                (
+                    sum(self.effect(e) for e in self.spec.settings.faces[i].rewards)
+                    for i in self.g.face_options(k)
+                ),
+                default=0,
+            )
+            for k in self.spec.faces
+        }
 
     def space(self, action, index):
         score = super().space(action, index)
@@ -69,12 +84,11 @@ class _PlanDecision(_Decision):
             and np.count_nonzero(self.built >= 0) < self.stage["build_target"]
         ):
             score += self.w["build_deficit"]
-        if (
-            action in ("industry", "multi_industry")
-            and self.p.get("gate_building")
-            and not self.markers
-        ):
-            return -self.w["stop"]
+        if action in ("industry", "multi_industry") and self.p.get("gate_building"):
+            if not self.markers:
+                return -self.w["stop"]
+            if self.stage.get("marker_targets") and self.marker_deficit:
+                score += self.w["advance_deficit"]
         return score + self.stage.get("space_bonus", {}).get(action, 0)
 
     @cached_property
@@ -88,11 +102,82 @@ class _PlanDecision(_Decision):
             if positions[m] < self.spec.track_limit[i]
         }
 
+    @cached_property
+    def marker_deficit(self):
+        return {
+            m: gap
+            for m, pos in self.markers.items()
+            if (gap := self.stage["marker_targets"][m] - pos) > 0
+        }
+
     def build(self, key, cell):
         value = super().build(key, cell)
         if key == self.p.get("gate_building") and not self.markers:
             value += self.w["gate"]
+        target = self.stage.get("row_targets", {}).get(key)
+        if (
+            target
+            and np.count_nonzero(self.built == self.spec.index["buildings"][key])
+            < target
+        ):
+            value += self.stage["row_priority"][key]
         return value
+
+    def track(self, key):
+        value = super().track(key)
+        if key == self.spec.settings.industry and self.stage.get("marker_targets"):
+            return value + self.stage["advance_value"] if self.marker_deficit else 0
+        return value
+
+    def purchase_plan(self):
+        ordinary = super().purchase_plan()
+        if self.stage.get("build_supply"):
+            return max(ordinary, self.build_purchase, key=lambda pair: pair[0])
+        return ordinary
+
+    def conversion(self, key):
+        if self.p["conversions"].get(key) == "draw" and self.hand <= 0:
+            return self.stage.get("draw_empty", 0)
+        return super().conversion(key)
+
+    @cached_property
+    def build_purchase(self):
+        best = (-self.w["stop"], None)
+        if not self.open_sites.any():
+            return best
+        for area, action, i, slot in self.open_purchases(("build", "multi_build")):
+            allowed = {k for e in area.rewards if e.op == "build" for k in e.kinds}
+            for key, target in self.stage["row_targets"].items():
+                if (
+                    key not in allowed
+                    or np.count_nonzero(self.built == self.spec.index["buildings"][key])
+                    >= target
+                ):
+                    continue
+                row = self.g._row(key)
+                if not self.g.condition(0, row.requires):
+                    continue
+                for place in self.g.available_slots(row):
+                    costs = self.g._space_cost(
+                        area, slot, bool(self.s.discs[0])
+                    ) + self.g._costs(row, place, area.id)
+                    required = {}
+                    for e in costs:
+                        if e.op == "pay":
+                            for k, q in e.res.items():
+                                required[k] = required.get(k, 0) + self.g.amount(0, q)
+                    money = self.spec.settings.money
+                    funds = self.stock(money) - required.pop(money, 0)
+                    gaps = {k: max(0, v - self.stock(k)) for k, v in required.items()}
+                    missing = sum(gaps.values())
+                    if missing and missing * self.p["purchase_price"] <= funds:
+                        value = (
+                            self.purchase_value(action, i, missing)
+                            + self.stage["build_supply"]
+                        )
+                        if value > best[0]:
+                            best = value, max(gaps, key=gaps.get)
+        return best
 
     def card(self, key):
         card = self.g.rules.cards[self.spec.index["cards"][key]]
@@ -102,7 +187,18 @@ class _PlanDecision(_Decision):
             for a in card.abilities
             if a.trigger in self.stage["triggers"]
         )
-        if card.color == color:
+        if self.stage.get("install_bonus"):
+            i = self.spec.index["cards"][key]
+            if any(
+                self.spec.settings.columns[g] == color
+                for g in self.g.install_groups(i, False)
+            ):
+                bonus += self.stage["install_bonus"] * sum(
+                    self.effect(a.effect)
+                    for a in card.abilities
+                    if a.trigger == "on:industry_bonus"
+                )
+        elif card.color == color:
             bonus += self.w["automation"] * sum(
                 self.effect(a.effect)
                 for a in card.abilities
@@ -122,6 +218,8 @@ class _PlanDecision(_Decision):
                 if a.trigger == "on:industry_bonus"
             ) + (self.spec.settings.columns[args[-1]] == self.p["automation"])
         if name == "marker" and self.frame.params[1] == self.spec.settings.industry:
+            if self.stage.get("marker_targets"):
+                return self.marker_deficit.get(int(args[-1]), 0)
             return self.markers.get(int(args[-1]), -1)
         return super().procedure(name, *args)
 
