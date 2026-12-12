@@ -1,13 +1,22 @@
 import argparse
 from pathlib import Path
 
+from sweetlands.paths import private_dir
+from sweetlands.ruleset.stage import effective_dir
+
 from .common import TOY, character_factories, check_output, save_json
 from .harness import evaluate, format_table
+from .multi import evaluate_multi
 
 
 def main(argv=None):
-    parser = argparse.ArgumentParser(description="Evaluate solo policies")
-    parser.add_argument("--ruleset", type=Path, default=TOY)
+    parser = argparse.ArgumentParser(description="Evaluate game policies")
+    parser.add_argument("--ruleset", type=Path)
+    parser.add_argument("--players", type=int, choices=range(1, 5), default=1)
+    parser.add_argument(
+        "--characters", nargs="+", help="character ID for each multiplayer seat"
+    )
+    parser.add_argument("--allow-duplicate-characters", action="store_true")
     parser.add_argument(
         "--factory", help="module:builder accepting (ruleset, character_id)"
     )
@@ -31,19 +40,36 @@ def main(argv=None):
     args = parser.parse_args(argv)
     seeds = args.seeds or range(args.seed, args.seed + args.games)
     try:
+        if args.ruleset is None:
+            args.ruleset = TOY if args.players == 1 else effective_dir(private_dir())
         check_output(args.ruleset, args.output)
-        digest, factories = character_factories(args.ruleset, args.factory)
-        result = evaluate(
-            factories,
-            seeds,
-            ruleset_hash=digest,
-            agent=args.agent,
-            procs=args.procs,
-            rollouts=args.rollouts,
-            thresholds=args.thresholds,
-            quantiles=args.quantiles,
-            checkpoint=args.checkpoint,
-        )
+        options = {
+            "agent": args.agent,
+            "procs": args.procs,
+            "thresholds": args.thresholds,
+            "quantiles": args.quantiles,
+            "checkpoint": args.checkpoint,
+        }
+        if args.players > 1:
+            if args.factory:
+                raise ValueError(
+                    "custom solo factory supplied for multiplayer evaluation"
+                )
+            result = evaluate_multi(
+                args.ruleset,
+                args.players,
+                seeds,
+                **options,
+                characters=args.characters or (),
+                allow_duplicate_characters=args.allow_duplicate_characters,
+            )
+        else:
+            if args.characters or args.allow_duplicate_characters:
+                raise ValueError("seat configuration requires multiplayer evaluation")
+            digest, factories = character_factories(args.ruleset, args.factory)
+            result = evaluate(
+                factories, seeds, ruleset_hash=digest, rollouts=args.rollouts, **options
+            )
     except ValueError as exc:
         parser.error(str(exc))
     result["factory"] = args.factory
