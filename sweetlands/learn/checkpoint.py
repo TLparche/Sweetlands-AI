@@ -30,7 +30,12 @@ def restore(path, game, device):
         or info["ruleset_hash"] != game.spec.ruleset_hash
     ):
         raise ValueError("checkpoint and engine specification differ")
-    encode = Encoder(game.spec)
+    if "plan_hints" in info:
+        from .plan_features import PlanEncoder
+
+        encode = PlanEncoder(game.spec, info["plan_hints"])
+    else:
+        encode = Encoder(game.spec)
     model = Network(
         structure(game.spec),
         encode(game),

@@ -6,10 +6,11 @@ from torch import nn
 def batch(rows, device):
     arrays = {}
     for key in rows[0]:
-        if key in ("frames", "actions"):
+        if key in ("frames", "actions", "action_facts"):
             length = max(len(row[key]) for row in rows)
             shape = (len(rows), length, *rows[0][key].shape[1:])
-            data = np.full(shape, -1 if key == "actions" else 0, dtype=np.int64)
+            dtype = np.float32 if key == "action_facts" else np.int64
+            data = np.full(shape, -1 if key == "actions" else 0, dtype=dtype)
             for i, row in enumerate(rows):
                 data[i, : len(row[key])] = row[key]
         else:
@@ -62,6 +63,11 @@ class Network(nn.Module):
         self.vector = mlp(example["vector"].size, width, width)
         self.global_net = mlp(width * 5, width * 2, width)
         self.action = mlp(width * 3, width * 2, width)
+        self.action_facts = (
+            nn.Linear(example["action_facts"].shape[-1], width, bias=False)
+            if "action_facts" in example
+            else None
+        )
         self.policy = nn.Linear(width, 1)
         self.score = nn.Linear(width, 1)
         self.hist = nn.Linear(width, len(boundaries) + 1)
@@ -112,6 +118,8 @@ class Network(nn.Module):
             1, self.targets[ids].unsqueeze(-1).expand(-1, -1, self.width)
         )
         parts = self.symbol(self.action_parts[ids]).sum(2)
+        if self.action_facts is not None:
+            parts = parts + self.action_facts(signed_log(x["action_facts"]))
         act = self.action(
             torch.cat((state[:, None].expand_as(parts), parts, target), -1)
         )
