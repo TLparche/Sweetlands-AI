@@ -26,5 +26,5 @@ def bind_hud(profile, save, data, hooks):
         }
         if not set(discard["events"]) <= events:
             raise ValueError("missing discard hook bindings")
-        data["discard"] = discard
+        data["discard"] = {k: v for k, v in discard.items() if k != "hooks"}
     return assets

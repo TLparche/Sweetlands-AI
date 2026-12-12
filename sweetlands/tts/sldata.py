@@ -121,7 +121,14 @@ def hook_specs(root, data):
         )
     if covered != set(data["events"]):
         raise ValueError("missing action slot binding")
-    return hooks + data.get("round_tools", {}).get("hooks", [])
+    return hooks + data.get("round_tools", {}).get("hooks", []) + profile_hooks(root)
+
+
+def profile_hooks(root):
+    path = Path(root) / "tts" / "hud.json"
+    if not path.is_file():
+        return []
+    return read_json(path).get("discard", {}).get("hooks", [])
 
 
 def generate_hooks(save, root, data):

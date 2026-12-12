@@ -1,3 +1,5 @@
+import json
+
 from sweetlands.tts.sldata import lua_effects
 
 
@@ -32,3 +34,16 @@ def test_other_effects_unchanged():
         {"op": "manual", "note_ref": "n"},
     ]
     assert lua_effects(value) == value
+
+
+def test_profile_hooks_come_from_private_hud_profile(tmp_path):
+    from sweetlands.tts.sldata import profile_hooks
+
+    assert profile_hooks(tmp_path) == []
+    hook = {"match": {"guid": "abc123"}, "wrap": {"f1": "pile.move.1"}}
+    (tmp_path / "tts").mkdir()
+    (tmp_path / "tts" / "hud.json").write_text(
+        json.dumps({"discard": {"events": {"pile.move.1": 1}, "hooks": [hook]}}),
+        encoding="utf-8",
+    )
+    assert profile_hooks(tmp_path) == [hook]
