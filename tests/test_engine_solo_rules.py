@@ -266,8 +266,7 @@ def test_map_flips_once_in_both_orders_and_connects_ports(spec, road_first):
     g = game(spec)
     spec_ = g.spec
     h = spec_.hexes["near"]
-    cap = next(iter(spec_.capitals))
-    e = next(iter(spec_.incident[h] & spec_.incident[cap]))
+    e = next(iter(spec_.incident[h] & spec_.start_edges))
     edge = spec_.topology.edges[e][0]
 
     def place_road():
@@ -399,8 +398,6 @@ def test_support_block_cleanup_exclusive_tiers_and_score(spec):
     assert g.state.round == 2 and g.current_actor == CHANCE
     g.sample_chance()
     act(g, "pass")
-    assert keys(g) == {("procedure", "support", "2")}
-    act(g, "procedure", "support", "2")
     assert g.is_terminal() and not g.state.block_pile.any()
     assert g.score_breakdown() == {"end": 14} and g.tier() == 0
     g.state.points[0, 1] = 21

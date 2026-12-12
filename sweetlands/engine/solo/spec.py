@@ -107,6 +107,15 @@ class SoloSpec(GameSpec):
             ruleset, topology, procedure_actions=sorted(actions) + sorted(card_actions)
         )
         self.settings = self.rules.rounds.solo
+        self.special_terrain = {
+            i
+            for i, terrain in enumerate(self.rules.terrain_types)
+            if (
+                terrain.special
+                if terrain.special is not None
+                else len(self.faces[terrain.id]) > 1
+            )
+        }
         self.side = self.rules.maps[0].sides[0]
         self.capitals = frozenset(self.hexes[k] for k in capitals)
         self.capital_mask = np.array(
@@ -144,8 +153,13 @@ class SoloSpec(GameSpec):
             for h in cells:
                 self.incident[h].add(e)
                 self.neighbors[h].update(cells - {h})
-        boundary = set().union(*(self.incident[h] for h in self.capitals))
-        self.start_edges = boundary.union(*(self.edge_neighbors[e] for e in boundary))
+        self.capital_boundary = set().union(*(self.incident[h] for h in self.capitals))
+        self.start_edges = {
+            neighbor
+            for edge in self.capital_boundary
+            for neighbor in self.edge_neighbors[edge]
+            if neighbor not in self.capital_boundary
+        }
         self.draw_zones = []
         for xy in self.side.draw_zones or []:
             edges = {self.edges[k] for k, pair in edge_positions.items() if xy in pair}

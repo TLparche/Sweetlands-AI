@@ -34,8 +34,7 @@ def snapshot(rules):
     edge = next(
         k
         for k, i in spec.edges.items()
-        if i
-        in spec.incident[spec.hexes["near"]] & spec.incident[spec.hexes["capital:0"]]
+        if i in spec.incident[spec.hexes["near"]] & spec.start_edges
     )
     cells = [
         {"id": ("home" if key == "capital:0" else key), "capital": i in spec.capitals}
