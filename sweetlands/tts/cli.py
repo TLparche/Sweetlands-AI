@@ -220,6 +220,28 @@ def run(args):
                 )
             )
         return
+    if args.profile == "table":
+        from .table_build import NAME, build_table, verify_table
+
+        if args.command == "build" and (args.name != "SL-Auto" or any(
+            getattr(args, key) for key in ("hello", "bundle", "xml", "hud", "hooks", "discard_face")
+        )):
+            raise ValueError("table profile owns the bundle, UI, object policy and save name")
+        root = paths.private_dir()
+        policy = load_save((root / "tts/table-policy.json").read_bytes())
+        expected = paths.private_config()["paths"]["source_save_sha256"]
+        out = (args.out or paths.private_path("tts_saves_out").with_name(NAME)).resolve()
+        filename = NAME + ".json"
+        if args.command == "build":
+            if (out / filename).resolve() == source_file.resolve():
+                raise ValueError("output would overwrite source save")
+            output, manifest = build_table(source, expected, root, policy)
+            publish(out, {filename: output, MANIFEST: dump_save(manifest)})
+        else:
+            manifest = load_save((out / MANIFEST).read_bytes())
+            verify_table(source, (out / filename).read_bytes(), manifest, expected, root, policy)
+        print(f"{args.command} OK  profile=table  build_id={manifest['build_id']}")
+        return
     out = (args.out or paths.private_path("tts_saves_out")).resolve()
     if args.command == "build":
         locations = input_locations(args, out)
@@ -261,7 +283,10 @@ def main(argv=None):
         "--discard-face", choices=("down", "up", "keep"),
         help="orientation after discarding (default: up)",
     )
-    commands.add_parser("verify").add_argument("--out", type=Path)
+    verifier = commands.add_parser("verify")
+    verifier.add_argument("--out", type=Path)
+    for command in (builder, verifier):
+        command.add_argument("--profile", choices=("legacy", "table"), default="legacy")
     commands.add_parser("board-map")
     commands.add_parser("hooks").add_subparsers(
         dest="operation", required=True

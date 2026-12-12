@@ -32,6 +32,10 @@ def build_bundle(
         relative = path.relative_to(root)
         if relative.parts[0] == "test":
             continue
+        if relative.parts[0] == "table" and not entry.startswith("table."):
+            continue
+        if entry.startswith("table.") and relative.parts[0] == "shell":
+            continue
         name = ".".join(relative.with_suffix("").parts)
         if name in modules:
             raise ValueError(f"duplicate module: {name}")
