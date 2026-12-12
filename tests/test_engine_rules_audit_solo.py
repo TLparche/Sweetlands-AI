@@ -93,6 +93,8 @@ def test_special_face_supply_flip_and_build_rewards():
     ]
     balance = int(g.state.resources[0, 0])
     act(g, "build", "post", "near")
+    assert g.state.resources[0, 0] == balance - fee
+    act(g, "stop")
     assert g.state.resources[0, 0] == balance - fee + 3
 
 
