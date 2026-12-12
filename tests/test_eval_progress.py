@@ -8,7 +8,7 @@ from sweetlands.engine.solo import SoloGame, SoloSpec
 from sweetlands.eval.common import save_episodes
 from sweetlands.eval.harness import evaluate
 from sweetlands.eval.progress import Progress
-from sweetlands.ruleset.models import Rule
+from sweetlands.ruleset.models import Rule, Slot
 
 
 def test_pass_captures_rewards_before_next_income_and_separates_cleanup():
@@ -67,3 +67,39 @@ def test_observation_preserves_seeded_results_and_jsonl(tmp_path):
     assert [json.loads(line) for line in path.read_text().splitlines()] == after[
         "episodes"
     ]
+
+
+def test_blocked_slot_and_free_discard_are_counted_separately():
+    rules = synthetic()
+    rules.cards.extend([card("fee"), card("trade"), card("play")])
+    discard = {"op": "discard", "n": 1}
+    rules.spaces[0].slots.append(Slot.model_validate({"id": "next", "cost": [discard]}))
+    rules.conversions.append(
+        Rule.model_validate(
+            {
+                "id": "swap",
+                "trigger": "on:free_action",
+                "cost": [discard],
+                "effect": {"op": "gain", "res": {"ore": 1}},
+            }
+        )
+    )
+    g = game(SoloSpec(rules))
+    progress = Progress(g)
+    for key in ("fee", "trade", "play"):
+        deal(g, key)
+    for action in [
+        ("convert", "swap"),
+        ("discard", "trade"),
+        ("space", "work", "next"),
+        ("discard", "fee"),
+        ("stop",),
+        ("card", "play"),
+        ("procedure", "install", "left"),
+    ]:
+        progress.step(g, g.layout.encode(*action))
+    row = progress.snapshot(g)
+    assert row["blocked_second_slot"] == row["second_slot"] == 1
+    assert row["discard.cost"] == row["discard.free"] == 1 and row["discard.other"] == 0
+    assert row["played"] == row["automated.violet"] == 1
+    assert row["turns"] == 3 and row["actions"] == 2
