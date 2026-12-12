@@ -141,6 +141,15 @@ select { margin-left: 6px; max-width: min(100%, 370px); }
     <div class="section-title"><h2 id="character-title">캐릭터별 점수</h2><label id="eval-label" hidden>평가 파일 <select id="evaluation"></select></label></div>
     <div id="characters" class="scroll-table"></div>
   </section>
+  <section id="reference-panel" class="panel" aria-labelledby="reference-title" hidden>
+    <div class="section-title"><h2 id="reference-title">기준 비교</h2></div>
+    <p class="small" id="reference-source"></p>
+    <div class="scroll-table" id="reference-table"></div>
+    <div id="round-panel" hidden>
+      <div class="section-title"><h3>라운드별 진행</h3><div><label for="round-metric">지표</label><select id="round-metric"></select></div></div>
+      <div id="round-chart"></div>
+    </div>
+  </section>
   <section class="panel" aria-labelledby="bench-title">
     <div class="section-title"><h2 id="bench-title">엔진 처리량</h2></div><div id="benches" class="scroll-table"></div>
   </section>
@@ -293,6 +302,48 @@ function characters() {
   table("characters", ["캐릭터", "평균", "표준편차", "250점 초과율", "300점 초과율", "판 수"],
     (row?.by_character || []).map(s => [data.character_names[s.character] || s.character || "기본", num(s.mean), num(s.std), pct(s.gt250), pct(s.gt300), num(s.games)]),
     "캐릭터별 평가 기록 없음");
+  referenceComparison(row);
+}
+function referenceComparison(row) {
+  const ref = data.comparison;
+  get("reference-panel").hidden = !row || !ref?.games.length;
+  if (get("reference-panel").hidden) return;
+  get("reference-source").textContent = row.label + " · 평가 평균과 사람 판 기록 · ≈ 추정값 · — 기록 없음";
+  const result = {...row.progress?.final};
+  for (const [key, parts] of Object.entries(ref.sums || {})) {
+    if (parts.every(k => Number.isFinite(result[k]))) result[key] = parts.reduce((sum, k) => sum + result[k], 0);
+  }
+  const value = (game, key) => (Number.isFinite(game.final[key]) && game.estimated?.includes(key) ? "≈ " : "") + num(game.final[key]);
+  table("reference-table", ["항목", "평가 평균", ...ref.games.map(g => g.label)],
+    Object.entries(ref.metrics).map(([key, label]) => [label, num(result[key]), ...ref.games.map(g => value(g, key))]), "");
+  roundProgress(row, ref.round_metrics || {});
+}
+function roundProgress(row, labels) {
+  const rounds = Object.keys(row.progress || {}).filter(k => k !== "final").sort((a, b) => a - b);
+  const metrics = Object.entries(labels).filter(([k]) => rounds.some(r => Number.isFinite(row.progress[r][k])));
+  get("round-panel").hidden = !metrics.length;
+  if (!metrics.length) return;
+  const select = get("round-metric"), previous = select.value;
+  select.replaceChildren(...metrics.map(([k, label]) => new Option(label, k)));
+  if (metrics.some(([k]) => k === previous)) select.value = previous;
+  function plot() {
+    const values = rounds.map(r => row.progress[r][select.value]);
+    const ceiling = Math.max(1, ...values.filter(Number.isFinite));
+    const chart = svg("svg", {viewBox: "0 0 580 145", class: "chart", role: "img",
+      "aria-label": select.selectedOptions[0].text + " · " + rounds.map((r, i) => r + "R " + num(values[i])).join(", ")});
+    const x = i => 38 + i * 500 / Math.max(rounds.length - 1, 1);
+    const y = v => 112 - 82 * v / ceiling;
+    chart.append(line(28, 112, 552, 112, {class: "axis-line"}));
+    values.forEach((v, i) => {
+      chart.append(svg("text", {x: x(i), y: 136, "text-anchor": "middle"}, rounds[i] + "R"));
+      if (!Number.isFinite(v)) return;
+      if (i && Number.isFinite(values[i-1])) chart.append(line(x(i-1), y(values[i-1]), x(i), y(v), {stroke: "var(--accent)", "stroke-width": 2}));
+      chart.append(svg("circle", {cx: x(i), cy: y(v), r: 3, fill: "var(--accent)"}), svg("text", {x: x(i), y: y(v)-8, "text-anchor": "middle"}, num(v)));
+    });
+    get("round-chart").replaceChildren(chart);
+  }
+  select.onchange = plot;
+  plot();
 }
 function trainingChart(points, rates) {
   const figure = el("figure"), caption = el("h3", rates ? "초과율 (%)" : "점수");

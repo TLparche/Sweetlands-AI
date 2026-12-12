@@ -93,17 +93,27 @@ class SummaryStore:
         label_version = stamp(labels)
         paths = self._sources(settings.get("sources", DEFAULT_SOURCES))
         versions = {path: stamp(path) for path in sorted(paths)}
-        signature = config_version, label_version, versions
+        reference = self.root / "work/r2m/benchmarks.json"
+        reference_version = (
+            stamp(reference) if reference.resolve().is_relative_to(self.root) else None
+        )
+        signature = config_version, label_version, reference_version, versions
         if signature == self._signature:
             return self._result
         names = self._load(labels, label_version, _labels) if label_version else {}
         names = names | settings.get("character_names", {})
-        live = paths | {config, labels}
+        live = paths | {config, labels, reference}
         self._cache = {
             key: value for key, value in self._cache.items() if key[0] in live
         }
         records = defaultdict(list)
         warnings = []
+        comparison = None
+        if reference_version:
+            try:
+                comparison = self._load(reference, reference_version, _reference)
+            except (OSError, AttributeError, KeyError, TypeError, ValueError):
+                warnings.append("기준 비교 파일 형식을 확인하세요")
         for path, version in versions.items():
             if version is None:
                 continue
@@ -148,6 +158,7 @@ class SummaryStore:
             "best": best_score(metrics, evaluations),
             "evaluations": evaluations,
             "benchmarks": records["bench"],
+            "comparison": comparison,
             "character_names": names,
             "runs": group_runs(metrics, evaluations),
             "warnings": warnings,
@@ -182,3 +193,22 @@ def _checked_result(path):
     kind, data = read_result(path)
     json.dumps(data, allow_nan=False)
     return kind, data
+
+
+def _reference(path):
+    doc = read_json(path)
+    if not isinstance(doc["metrics"], dict) or not isinstance(doc["games"], list):
+        raise TypeError("invalid reference")
+    for row in doc["games"]:
+        if not isinstance(row["label"], str) or not isinstance(row["final"], dict):
+            raise TypeError("invalid reference game")
+        if not isinstance(row.get("estimated", []), list):
+            raise TypeError("invalid estimates")
+    if not isinstance(doc.get("round_metrics", {}), dict) or not isinstance(
+        doc.get("sums", {}), dict
+    ):
+        raise TypeError("invalid reference metrics")
+    if any(not isinstance(keys, list) for keys in doc.get("sums", {}).values()):
+        raise TypeError("invalid reference totals")
+    json.dumps(doc, allow_nan=False)
+    return doc
