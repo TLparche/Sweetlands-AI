@@ -33,21 +33,17 @@ def for_players(rules, players):
         schedule = schedule.model_copy(
             update={"solo": schedule.solo.model_copy(update={"support": setup.support})}
         )
-    changes = dict(
-        meta=rules.meta.model_copy(update={"players": [players]}),
-        spaces=[s for s in rules.spaces if s.id not in excluded],
-        rounds=schedule.model_copy(update={"support_draws": setup.support_draws}),
-        solo_decks=rules.solo_decks if setup.solo_decks else [],
-        imitation_boards=boards or None,
-        setup_by_players=[setup],
-    )
+    changes = {
+        "meta": rules.meta.model_copy(update={"players": [players]}),
+        "spaces": [s for s in rules.spaces if s.id not in excluded],
+        "rounds": schedule.model_copy(update={"support_draws": setup.support_draws}),
+        "solo_decks": rules.solo_decks if setup.solo_decks else [],
+        "imitation_boards": boards or None,
+        "setup_by_players": [setup],
+    }
     if players > 1:
         changes["income"] = [r for r in rules.income if r.effect.op != "reveal_blocks"]
-        changes["passing"] = [
-            r
-            for r in rules.passing
-            if not (r.effect.op == "move_support" and r.effect.actor == "opponent")
-        ]
+        changes["passing"] = [r for r in rules.passing if r.effect.op != "move_support"]
         if not setup.milestone_draws:
             changes["milestones"] = []
         if not setup.final_draws:

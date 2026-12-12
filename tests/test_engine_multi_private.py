@@ -1,9 +1,12 @@
 import gzip
 import json
+import random
 from pathlib import Path
 
 import pytest
 
+from sweetlands.engine import CHANCE
+from sweetlands.engine.multi import MultiGame
 from sweetlands.engine.solo import SoloGame, SoloSpec
 from sweetlands.engine.solo.digest import digest
 from sweetlands.paths import private_dir
@@ -58,3 +61,26 @@ def test_wire_bytes():
         ).encode()
 
     assert wire(root / "ruleset-stage") == wire(stage)
+
+
+@pytest.mark.parametrize("players", (2, 3, 4))
+def test_multiplayer_completion(players):
+    root = private_dir()
+    stage = root / "work/t22a/ruleset-stage"
+    if not stage.is_dir():
+        stage = root / "ruleset-stage"
+    rules = load_ruleset(stage)
+    if not rules.setup_by_players:
+        pytest.skip("multiplayer stage unavailable")
+    game = MultiGame(rules, 17, players, allow_duplicate_characters=players == 4)
+    rng = random.Random(17)
+    for _ in range(5000):
+        if game.is_terminal():
+            break
+        if game.current_actor == CHANCE:
+            game.sample_chance()
+        else:
+            game.apply(rng.choice(game.legal_actions()))
+    assert game.is_terminal() and game.winners()
+    assert game.state.round == rules.rounds.count
+    assert len(game.scores()) == players
