@@ -62,6 +62,10 @@ class SoloEffects:
                 i, free = args
                 if list(self.install_groups(i, free)):
                     self.schedule(self.decision("install", i, free))
+            case "card_row":
+                s.personal.eligible[:] = s.personal.flipped
+            case "restore_sites":
+                s.personal.eligible[:] = args[0]
             case "build_space":
                 effect, space = args
                 self.schedule(
@@ -73,6 +77,8 @@ class SoloEffects:
                         effect.min or 0,
                     )
                 )
+            case "place_building":
+                self._place_building(*args)
             case "row_rewards":
                 k, slot = args
                 self.effects(
@@ -146,7 +152,10 @@ class SoloEffects:
             if abilities:
                 self.state.log.append((p, "skip." + trigger, card.id))
         elif trigger == "immediate" and len(abilities) > 1:
-            self.schedule(self.decision("ability_order", tuple(enumerate(abilities))))
+            self.schedule(
+                self.decision("ability_order", tuple(enumerate(abilities))),
+                self.stage("restore_sites", tuple(self.state.personal.eligible.tolist())),
+            )
         else:
             self.schedule(*(Frame("ABILITY", p, (a,)) for a in abilities))
 
@@ -336,6 +345,7 @@ class SoloEffects:
                 remaining = tuple((i, a) for i, a in entries if i != selected)
                 self.schedule(
                     Frame("ABILITY", p, (dict(entries)[selected],)),
+                    self.stage("card_row"),
                     self.decision("ability_order", remaining)
                     if len(remaining) > 1
                     else Frame("ABILITY", p, (remaining[0][1],)),

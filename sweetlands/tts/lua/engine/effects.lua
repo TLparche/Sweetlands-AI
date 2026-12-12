@@ -17,6 +17,7 @@ function M.card_abilities(g, i, trigger)
     if g.c.card_effects == "skip" then
         table.insert(g.s.log, {0, "skip." .. trigger, card.id})
     elseif trigger == "immediate" and #abilities > 1 then
+        g:push(U.stage("restore_sites", U.list(g.s.eligible)))
         g:push(U.decision("ability_order", U.enumerate(abilities)))
     else g:queue_abilities(abilities, trigger) end
 end

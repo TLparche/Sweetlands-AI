@@ -153,8 +153,10 @@ class BoardProcedure(Procedure):
                 s.roads[p, e] for e in spec.edge_neighbors[site]
             )
         if kind == "build":
-            return s.buildings[p, site] < 0 and (
-                site in spec.capitals or s.board_for(p).eligible[site]
+            return (
+                s.buildings[p, site] < 0
+                and (site in spec.capitals or s.board_for(p).eligible[site])
+                and all(spec.hexes[h] != site for _, h in game.reserved_builds(p))
             )
         if kind == "target":
             n = int(s.rabbits[p].sum())
