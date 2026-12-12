@@ -26,7 +26,7 @@ class Game(Interpreter):
                 raise ValueError("compiled spec already contains topology")
             self.spec = ruleset
         else:
-            self.spec = GameSpec(ruleset, topology)
+            self.spec = GameSpec(ruleset, topology, players=players)
         if players not in self.rules.meta.players:
             raise ValueError("unsupported player count")
         if policy not in {"raise", "record"}:
