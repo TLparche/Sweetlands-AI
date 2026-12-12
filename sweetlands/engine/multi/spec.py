@@ -13,8 +13,6 @@ class MultiSpec(BoardSpec):
             raise ValueError("multiplayer requires a setup for two to four players")
         rules = for_players(ruleset, players)
         self.players = players
-        self.setup = rules.setup_by_players[0]
-        self.policies = {p.kind: p for p in rules.multiplayer or ()}
         required = {
             "milestone_claims",
             "turn_order",
@@ -23,8 +21,6 @@ class MultiSpec(BoardSpec):
             "track_race",
             "final_ranking",
         }
-        if required - self.policies.keys():
-            raise ValueError("missing multiplayer policies")
         copy_targets = {
             key
             for space in rules.spaces
@@ -42,6 +38,10 @@ class MultiSpec(BoardSpec):
                 *(("copy", key) for key in copy_targets),
             ],
         )
+        self.setup = self.rules.setup_by_players[0]
+        self.policies = {p.kind: p for p in self.rules.multiplayer or ()}
+        if required - self.policies.keys():
+            raise ValueError("missing multiplayer policies")
         self.milestones = {m.id: i for i, m in enumerate(self.rules.milestones)}
         self.pairs = sorted(
             {
@@ -111,3 +111,13 @@ class MultiState(SoloState):
         other = super().clone()
         other._bind()
         return other
+
+    def __getstate__(self):
+        _, fields = super().__getstate__()
+        del fields["_personal"]
+        return fields
+
+    def __setstate__(self, fields):
+        for key, value in fields.items():
+            setattr(self, key, value)
+        self._bind()

@@ -7,11 +7,23 @@ from test_engine_multi_rules import rules
 
 from sweetlands.engine import CHANCE
 from sweetlands.engine.multi import MultiGame, MultiSpec
+from sweetlands.ruleset.models import Space
 
 
 @pytest.mark.parametrize("players", (2, 3, 4))
 def test_random_tables(players):
-    spec = MultiSpec(rules(), players)
+    r = rules()
+    r.spaces.append(
+        Space.model_validate(
+            {
+                "id": "exchange",
+                "slots": [{"id": "one", "cost": []}],
+                "cost": [{"op": "diamond", "q": -1}],
+                "rewards": [{"op": "take_disc"}, {"op": "gain", "res": {"ore": 3}}],
+            }
+        )
+    )
+    spec = MultiSpec(r, players)
     ore = spec.index["resources"]["ore"]
     for seed in range(int(os.environ.get("SL_MULTI_FUZZ_GAMES", "20"))):
         rng = random.Random(seed)
@@ -21,6 +33,8 @@ def test_random_tables(players):
         cards = s.draw_pile.copy()
         occupied = s.occupancy.copy()
         claims = s.owners.copy()
+        discs = s.discs.copy()
+        diamonds = s.diamonds.copy()
         for _ in range(400):
             if game.is_terminal():
                 break
@@ -31,15 +45,26 @@ def test_random_tables(players):
                 action = rng.choice(game.legal_actions())
                 game.apply(action)
             key = game.layout.decode(action)
-            if key[0] == "space":
-                resources[turn, ore] -= 5 if key[1] == "store" else 2
-                slot = spec.slot_index[key[1:]]
+            if key[0] == "space" or key[:2] == ("procedure", "disc"):
+                space, slot_id = key[-2:]
+                if key[0] == "procedure":
+                    discs[turn] -= 1
+                if space == "exchange":
+                    resources[turn, ore] += 3
+                    diamonds[turn] -= 1
+                    discs[turn] += 1
+                else:
+                    resources[turn, ore] -= 5 if space == "store" else 2
+                slot = spec.slot_index[space, slot_id]
                 assert occupied[slot] == -1
                 occupied[slot] = turn
             if key[:2] == ("procedure", "copy"):
                 resources[turn, ore] -= 5
+            if key[:2] == ("procedure", "install"):
+                diamonds[turn] -= spec.settings.install_price
             if round_no < s.round:
                 occupied.fill(-1)
+                discs.fill(0)
             assert (resources == s.resources).all() and (resources >= 0).all()
             assert (s.occupancy == occupied).all()
             assert (
@@ -50,7 +75,8 @@ def test_random_tables(players):
                 + s.discard_pile
             ).all()
             assert (s.hand >= 0).all() and (s.draw_pile >= 0).all()
-            assert (s.diamonds >= 0).all() and (s.discs >= 0).all()
+            assert (s.diamonds == diamonds).all() and (diamonds >= 0).all()
+            assert (s.discs == discs).all() and (discs >= 0).all()
             assert np.array_equal(s.owners[claims >= 0], claims[claims >= 0])
             claims[:] = s.owners
             assert (

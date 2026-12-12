@@ -1,4 +1,5 @@
 import json
+import pickle
 from functools import partial
 
 import numpy as np
@@ -392,3 +393,16 @@ def test_environment_clone_and_chance():
     )
     env.reset(7)
     assert env.agent_selection == CHANCE
+
+
+def test_serialized_game_keeps_board_views_and_rule_identity():
+    r = rules()
+    g = MultiGame(r, 4, 3)
+    r.multiplayer[0].direction = "clockwise"
+    assert g.spec.policies["personal_setup"].direction == "counterclockwise"
+    restored = pickle.loads(pickle.dumps(g))
+    assert restored.state_hash() == g.state_hash()
+    restored.state.turn = 2
+    restored.state.personal.flipped[0] = True
+    assert restored.state.flipped[2, 0] and not restored.state.flipped[0, 0]
+    assert not g.state.flipped.any()
