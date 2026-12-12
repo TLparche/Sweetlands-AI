@@ -5,6 +5,7 @@ from time import perf_counter
 import numpy as np
 
 from sweetlands.agents import GreedyAgent
+from sweetlands.agents.strategy import StrategyAgent
 from sweetlands.engine import CHANCE
 from sweetlands.engine.solo import SoloGame, SoloSpec
 from sweetlands.ruleset import load_ruleset
@@ -30,7 +31,14 @@ class Episode:
 
 def play(spec, encode, infer, mode, character, seed, policy_seed, config):
     rng = np.random.default_rng(policy_seed)
-    greedy = GreedyAgent(policy_seed) if mode == "imitate" else None
+    teacher = None
+    if mode == "imitate":
+        if "teacher_profile" in config:
+            teacher = StrategyAgent(
+                policy_seed, config["teacher_profile"]
+            ).select_game_action
+        else:
+            teacher = GreedyAgent(policy_seed).select_action
     game = SoloGame(spec, seed, character=character)
     ep = Episode(character, seed)
     while not game.is_terminal():
@@ -43,8 +51,8 @@ def play(spec, encode, infer, mode, character, seed, policy_seed, config):
         target = None
         if config.get("shaping"):
             ep.potentials.append(float(game.scores()[0]))
-        if greedy:
-            action = greedy.select_action(game)
+        if teacher:
+            action = teacher(game)
             i = int(np.searchsorted(actions, action))
             logp, v = 0.0, 0.0
         else:

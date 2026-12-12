@@ -1,4 +1,5 @@
 import argparse
+import hashlib
 import json
 import math
 import shutil
@@ -35,6 +36,7 @@ def main(argv=None):
     parser.add_argument("--seed", type=int, default=0)
     parser.add_argument("--initial", type=Path)
     parser.add_argument("--score-reference", type=Path)
+    parser.add_argument("--teacher-config", type=Path)
     parser.add_argument("--ruleset", type=Path)
     parser.add_argument("--characters", nargs="+")
     parser.add_argument("--shaping", action="store_true")
@@ -49,7 +51,7 @@ def main(argv=None):
             and (args.hours <= 0 or not math.isfinite(args.hours))
         )
         or (args.initial_only and args.initial)
-        or (args.initial and args.score_reference)
+        or (args.initial and (args.score_reference or args.teacher_config))
         or args.seed < 0
         or min(args.simulations, args.candidates) < 2
     ):
@@ -111,6 +113,19 @@ def train(args):
     }
     train_offset = args.demo_games
     phase_seed = np.random.SeedSequence(args.seed).generate_state(2)
+    teacher = {}
+    teacher_info = {"teacher": "greedy"}
+    if args.teacher_config:
+        raw = args.teacher_config.read_bytes()
+        profile = json.loads(raw)
+        if set(chars) - profile["characters"].keys():
+            raise ValueError("teacher profile lacks a selected character")
+        (run / "teacher.json").write_bytes(raw)
+        teacher = {"teacher_profile": profile}
+        teacher_info = {
+            "teacher": "strategy",
+            "teacher_sha256": hashlib.sha256(raw).hexdigest(),
+        }
 
     def jobs(mode, start, count):
         result = []
@@ -122,7 +137,8 @@ def train(args):
             policy_seed = int(
                 np.random.SeedSequence([int(phase_seed[0]), index]).generate_state(1)[0]
             )
-            result.append((mode, ch, game_seed, policy_seed, config))
+            job_config = config | teacher if mode == "imitate" else config
+            result.append((mode, ch, game_seed, policy_seed, job_config))
         return result
 
     with Rollouts(frozen, args.workers) as workers:
@@ -189,6 +205,7 @@ def train(args):
                 commit=commit,
                 seed_panel=view["sealed_sha256"],
                 init_seed=args.seed,
+                **teacher_info,
                 **config,
             )
             save(run / "initial.pt", model, info)
