@@ -109,7 +109,7 @@ def format_ruleset(directory):
     root = Path(directory)
     ruleset, names = read_ruleset(root)
     normalized = _normalized(ruleset, review=True)
-    documents = {name: normalized[name] for name in names}
+    documents = {name: normalized.get(name, []) for name in names}
     if (root / "expect.json").exists():
         documents["expect"] = expected_counts(root)
     for name, value in documents.items():

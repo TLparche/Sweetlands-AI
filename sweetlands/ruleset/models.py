@@ -1,8 +1,8 @@
 from __future__ import annotations
 
-from typing import Literal, Self
+from typing import Annotated, Literal, Self
 
-from pydantic import Field, model_validator
+from pydantic import Field, field_validator, model_validator
 
 from .dsl import (
     Condition,
@@ -11,6 +11,7 @@ from .dsl import (
     Natural,
     Positive,
     Program,
+    Quantity,
     Text,
     Trigger,
     links,
@@ -36,9 +37,12 @@ class IconCorrection(Model):
     printed: list[Id] = unordered()
 
 
+PlayerCount = Annotated[int, Field(ge=1, le=4)]
+
+
 class Meta(Item):
     version: Id
-    players: list[Positive] = unordered(min_length=1)
+    players: list[PlayerCount] = unordered(min_length=1)
     color_tags: dict[Id, Id] = Field(default_factory=dict)
     icon_tags: dict[Id, list[Id]] = Field(
         default_factory=dict, json_schema_extra={"x-unordered-values": True}
@@ -130,6 +134,97 @@ class Tile(Item):
     abilities: list[Ability]
     category: Id | None = None
     enabled: bool = True
+
+
+class MilestoneFace(Item):
+    opposite: Id = links("milestones")
+    condition: Condition
+    vp: Positive
+
+
+class FinalTile(Item):
+    metric: Quantity
+    neutral: Natural
+    rank_vp: tuple[Positive, Positive]
+
+
+class PlayerSetup(Item):
+    players: PlayerCount
+    support_draws: dict[Id, Natural]
+    support: list[list[Id]] = Field(min_length=1)
+    boards: list[Id] = links("imitation_boards")
+    milestone_draws: Natural
+    final_draws: Natural
+    solo_decks: bool
+
+
+class ImitationBoard(Item):
+    spaces: list[Id] = links("spaces", min_length=1)
+
+
+class TurnOrder(Item):
+    kind: Literal["turn_order"]
+    starting_criterion: Id
+    direction: Literal["clockwise", "counterclockwise"]
+    next_starter: Literal["first_pass", "retain"]
+    use_pass_order: bool
+    variant_from_round: Positive
+    skip_passed: bool
+
+
+class PersonalSetup(Item):
+    kind: Literal["personal_setup"]
+    start: Literal["right_of_starter", "starter"]
+    direction: Literal["clockwise", "counterclockwise"]
+    picks: list[Literal["character", "map"]] = Field(min_length=1)
+
+
+class SupportPlacement(Item):
+    kind: Literal["support_placement"]
+    initial_order: Literal["personal_setup", "turn_order"]
+    initial_slot: Literal["open"]
+    pass_order: Literal["as_players_pass"]
+    destination: Literal["other_open"]
+    move_after_rewards: bool
+
+
+class TrackRace(Item):
+    kind: Literal["track_race"]
+    tracks: list[Id] = links("tracks", min_length=1)
+    final_reward_scope: Literal["first_player_per_track", "each_player"]
+    later_pay_entry: bool
+
+
+class MilestoneClaims(Item):
+    kind: Literal["milestone_claims"]
+    draw: Literal["random_tiles_random_faces"]
+    timing: Literal["before_or_after_main"]
+    repeatable: bool
+    remove_remaining_after: Positive
+    claim_counter: Literal["table", "player"]
+    score_at: Literal["endgame"]
+
+
+class FinalRanking(Item):
+    kind: Literal["final_ranking"]
+    draw: Literal["random_without_replacement"]
+    order: Literal["highest_first"]
+    ties: Literal["competition", "dense"]
+    neutral_ties: Literal["shared", "neutral_first", "player_first"]
+    neutral_scores: bool
+    victory_tiebreak: Quantity
+    share_victory_if_tied: bool
+
+
+type MultiplayerPolicy = Annotated[
+    TurnOrder
+    | PersonalSetup
+    | SupportPlacement
+    | TrackRace
+    | MilestoneClaims
+    | FinalRanking,
+    Field(discriminator="kind"),
+]
 
 
 class Card(Tile):
@@ -265,10 +360,20 @@ class Ruleset(Model):
     support_tiles: list[Tile] = unordered(default_factory=list)
     solo_decks: list[SoloDeck] = unordered(default_factory=list)
     maps: list[Map] = unordered(default_factory=list)
-    milestones: list[Tile] = unordered(default_factory=list)
-    final_tiles: list[Tile] = unordered(default_factory=list)
+    milestones: list[MilestoneFace | Tile] = unordered(default_factory=list)
+    final_tiles: list[FinalTile | Tile] = unordered(default_factory=list)
     rounds: Rounds
     income: list[Rule] = Field(default_factory=list)
     passing: list[Rule] = Field(default_factory=list)
     conversions: list[Rule] = unordered(default_factory=list)
     scoring: list[Rule] = Field(default_factory=list)
+    setup_by_players: list[PlayerSetup] | None = unordered(default=None)
+    imitation_boards: list[ImitationBoard] | None = unordered(default=None)
+    multiplayer: list[MultiplayerPolicy] | None = unordered(default=None)
+
+    @field_validator(
+        "setup_by_players", "imitation_boards", "multiplayer", mode="before"
+    )
+    @classmethod
+    def omit_empty_modules(cls, value):
+        return None if value == [] else value

@@ -3,13 +3,24 @@ from collections import Counter, defaultdict
 
 from sweetlands.paths import PrivateDataMissing, private_dir
 
-from .dsl import AllocateSteps, EffectNode, Industry, Manual, Model, Round, SearchCards
+from .dsl import (
+    AllocateSteps,
+    CopySpace,
+    EffectNode,
+    Industry,
+    Manual,
+    Model,
+    Round,
+    SearchCards,
+)
 from .models import (
     Block,
     Card,
     Character,
+    FinalTile,
     Item,
     MapSide,
+    MilestoneFace,
     Review,
     Selector,
     Space,
@@ -20,6 +31,70 @@ from .storage import expected_counts, load_ruleset, ruleset_hash
 
 def _duplicates(values):
     return [key for key, count in Counter(values).items() if count > 1]
+
+
+def _check_multiplayer(rules, errors):
+    faces = {row.id: row for row in rules.milestones if isinstance(row, MilestoneFace)}
+    finals = [row for row in rules.final_tiles if isinstance(row, FinalTile)]
+    setups = rules.setup_by_players or []
+    boards = rules.imitation_boards or []
+    policies = rules.multiplayer or []
+    supported = set(range(1, 5))
+    if _duplicates(rules.meta.players):
+        errors.append("meta.players: duplicate player count")
+    if not (
+        faces
+        or finals
+        or setups
+        or boards
+        or policies
+        or set(rules.meta.players) == supported
+    ):
+        return
+    if {row.players for row in setups} != supported or len(setups) != len(supported):
+        errors.append("setup_by_players: expected one row per player count")
+    if len(faces) != 12 or len(rules.milestones) != len(faces):
+        errors.append("milestones: expected twelve distinct faces")
+    for key, face in faces.items():
+        other = faces.get(face.opposite)
+        if not other or other.id == key or other.opposite != key:
+            errors.append(f"milestones.{key}: opposite face must point back")
+    if len(finals) != 4 or len(finals) != len(rules.final_tiles):
+        errors.append("final_tiles: expected four ranking tiles")
+    if len(boards) != 2:
+        errors.append("imitation_boards: expected two boards")
+    if _duplicates(space for board in boards for space in board.spaces):
+        errors.append("imitation_boards: repeated board space")
+    kinds = {p.kind for p in policies}
+    required = {
+        "turn_order",
+        "personal_setup",
+        "support_placement",
+        "track_race",
+        "milestone_claims",
+        "final_ranking",
+    }
+    if kinds != required or len(kinds) != len(policies):
+        errors.append("multiplayer: expected one policy of each kind")
+    pool = Counter(t.category for t in rules.support_tiles if t.enabled)
+    for row in setups:
+        path = f"setup_by_players.{row.id}"
+        drawn = Counter(k for space in row.support for k in space)
+        if (
+            not all(row.support)
+            or drawn != Counter(row.support_draws)
+            or row.support_draws.keys() - pool.keys()
+            or drawn - pool
+        ):
+            errors.append(f"{path}: support layout and supply disagree")
+        if len(row.support) <= row.players:
+            errors.append(f"{path}: no free support destination")
+        if _duplicates(row.boards):
+            errors.append(f"{path}: repeated board")
+        if row.milestone_draws > len(faces) // 2 or row.final_draws > len(finals):
+            errors.append(f"{path}: draw exceeds tile supply")
+        if row.solo_decks and not rules.solo_decks:
+            errors.append(f"{path}: solo deck unavailable")
 
 
 def _check_inventory(ruleset, path, errors):
@@ -74,13 +149,15 @@ def validate(directory, *, allow_draft=False):
     counts, ids = {}, {}
     for section in type(ruleset).model_fields:
         value = getattr(ruleset, section)
-        items = value if isinstance(value, list) else [value]
+        items = [value] if isinstance(value, Item) else value or []
         counts[section] = len(items)
         ids[section] = {item.id for item in items}
     errors, warnings = [], []
+    _check_multiplayer(ruleset, errors)
     reviews = Counter()
     effects = Counter()
     slots = {space.id: {slot.id for slot in space.slots} for space in ruleset.spaces}
+    board_spaces = {s for board in ruleset.imitation_boards or [] for s in board.spaces}
     colors = set(ruleset.meta.color_tags.values())
     icons = {icon for values in ruleset.meta.icon_tags.values() for icon in values}
     solo = ruleset.rounds.solo
@@ -118,6 +195,10 @@ def validate(directory, *, allow_draft=False):
             if isinstance(value, EffectNode):
                 effects["all"] += 1
                 effects["manual"] += isinstance(value, Manual)
+            if isinstance(value, CopySpace) and (
+                _duplicates(value.targets) or board_spaces.intersection(value.targets)
+            ):
+                errors.append(f"{path}: invalid copy targets")
             if isinstance(value, Block) and value.slot not in slots.get(
                 value.space, set()
             ):
