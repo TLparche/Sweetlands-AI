@@ -1,0 +1,71 @@
+from collections import Counter
+from time import perf_counter
+
+import numpy as np
+
+from .portfolio import PortfolioAgent, terminal_sample
+
+
+class ImprovedAgent(PortfolioAgent):
+    def __init__(
+        self,
+        seed,
+        config,
+        *,
+        selection="fixed",
+        seconds=0.5,
+        candidates=4,
+        samples=8,
+        frames=("TURN",),
+    ):
+        super().__init__(seed, config, selection=selection)
+        if not np.isfinite(seconds) or seconds <= 0 or min(candidates, samples) < 2:
+            raise ValueError(
+                "expected positive time and at least two candidates and samples"
+            )
+        self.seconds = seconds
+        self.candidates = candidates
+        self.samples = samples
+        self.frames = frozenset(frames)
+        self.stats = Counter()
+
+    def select_game_action(self, game):
+        policy = self.policy(game)
+        if game.state.stack[-1].kind not in self.frames:
+            return policy.select_game_action(game)
+        deadline = perf_counter() + self.seconds
+        active = policy.ranked_actions(game)[: self.candidates]
+        if len(active) == 1:
+            return active[0]
+        self.stats["roots"] += 1
+        first = active[0]
+        totals = dict.fromkeys(active, 0.0)
+        visits = 0
+        repeats = 1
+        while len(active) > 1 and visits < self.samples:
+            for _ in range(min(repeats, self.samples - visits)):
+                seed = self.rng.integers(2**63 - 1)
+                scores = {}
+                for action in active:
+                    score = terminal_sample(game, policy, seed, action, deadline)
+                    if score is None:
+                        self.stats["deadlines"] += 1
+                        break
+                    scores[action] = score
+                self.stats["rollouts"] += len(scores)
+                if len(scores) != len(active):
+                    if not visits and len(scores) >= 2:
+                        active = sorted(scores, key=scores.get, reverse=True)
+                    elif not visits:
+                        self.stats["fallbacks"] += 1
+                    self.stats["changed"] += int(active[0] != first)
+                    return active[0]
+                for action, score in scores.items():
+                    totals[action] += score
+                visits += 1
+                active.sort(key=totals.get, reverse=True)
+            if len(active) > 2:
+                active = active[: (len(active) + 1) // 2]
+            repeats *= 2
+        self.stats["changed"] += int(active[0] != first)
+        return active[0]

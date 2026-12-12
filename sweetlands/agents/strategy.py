@@ -12,12 +12,26 @@ class StrategyAgent:
             else config
         )
 
+    def decision(self, game):
+        return _Decision(game, self.profile)
+
     def select_game_action(self, game):
         actions = game.legal_actions()
         if len(actions) == 1:
             return actions[0]
-        decision = _Decision(game, self.profile)
+        decision = self.decision(game)
         return max(actions, key=lambda a: decision.priority(game.layout.decode(a)))
+
+    def ranked_actions(self, game):
+        actions = game.legal_actions()
+        if len(actions) < 2:
+            return actions
+        decision = self.decision(game)
+        return sorted(
+            actions,
+            key=lambda a: decision.priority(game.layout.decode(a)),
+            reverse=True,
+        )
 
 
 class _Decision:
