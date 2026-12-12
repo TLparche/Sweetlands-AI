@@ -2,8 +2,6 @@ import numpy as np
 
 from sweetlands.engine.state import Frame
 
-from .procedure import decision, stage
-
 
 class SoloEffects:
     __slots__ = ()
@@ -29,7 +27,7 @@ class SoloEffects:
         elif e.op == "rabbit":
             n = self.amount(p, e.n)
             if n:
-                self.schedule(*(stage("rabbit", e.up_to) for _ in range(n)))
+                self.schedule(*(self.stage("rabbit", e.up_to) for _ in range(n)))
         elif e.op == "discard" and not self.in_payment:
             left = max(
                 0,
@@ -49,26 +47,27 @@ class SoloEffects:
                 )
 
     def continue_solo(self, name, *args):
+        p = self.state.turn
         s, spec = self.state, self.spec
         match name:
             case "played":
                 i = args[0]
-                s.tableau[0, i] += 1
+                s.tableau[p, i] += 1
                 self.schedule(
-                    Frame("TRIGGER", 0, ("on:play_card",)),
-                    stage("offer_install", i, False),
+                    Frame("TRIGGER", p, ("on:play_card",)),
+                    self.stage("offer_install", i, False),
                 )
                 self.card_abilities(i, "immediate")
             case "offer_install":
                 i, free = args
                 if list(self.install_groups(i, free)):
-                    self.schedule(decision("install", i, free))
+                    self.schedule(self.decision("install", i, free))
             case "build_space":
                 effect, space = args
                 self.schedule(
                     Frame(
                         "BUILD",
-                        0,
+                        p,
                         (space, getattr(effect, "terrain", None), *effect.kinds),
                         effect.max,
                         effect.min or 0,
@@ -77,22 +76,22 @@ class SoloEffects:
             case "row_rewards":
                 k, slot = args
                 self.effects(
-                    0, next(t for t in self._row(k).slots if t.id == slot).rewards
+                    p, next(t for t in self._row(k).slots if t.id == slot).rewards
                 )
             case "zones":
                 n = 0
                 for i, (cells, edges) in enumerate(spec.draw_zones):
                     if (
-                        not s.active_zones[i]
-                        and any(s.face[h] >= 0 for h in cells)
-                        and any(s.roads[0, e] for e in edges)
+                        not s.personal.active_zones[i]
+                        and any(s.personal.face[h] >= 0 for h in cells)
+                        and any(s.roads[p, e] for e in edges)
                     ):
-                        s.active_zones[i] = True
+                        s.personal.active_zones[i] = True
                         n += 1
                 if n:
-                    self.schedule(Frame("DRAW", 0, remaining=n))
+                    self.schedule(Frame("DRAW", p, remaining=n))
             case "rabbit":
-                if int(s.rabbits.sum()) >= len(spec.settings.rabbits):
+                if int(s.rabbits[p].sum()) >= len(spec.settings.rabbits):
                     rewards = spec.settings.rabbit_overflow
                     if self.procedure.rabbit_points is not None:
                         rewards = [
@@ -101,98 +100,102 @@ class SoloEffects:
                             else e
                             for e in rewards
                         ]
-                    self.effects(0, rewards)
+                    self.effects(p, rewards)
                 elif any(
-                    self.procedure.placement_allowed(self, 0, "target", i, None)
+                    self.procedure.placement_allowed(self, p, "target", i, None)
                     for i in spec.hexes.values()
                 ):
-                    self.schedule(Frame("TARGET", 0, minimum=int(not args[0])))
+                    self.schedule(Frame("TARGET", p, minimum=int(not args[0])))
             case "open_industry":
                 if args[0] is None:
-                    self.schedule(decision("industry"))
+                    self.schedule(self.decision("industry"))
                 else:
-                    self.schedule(stage("industry", args[0]))
+                    self.schedule(self.stage("industry", args[0]))
             case "industry_end":
                 return
             case "industry":
                 group = args[0]
                 frames = [
-                    Frame("TRIGGER", 0, ("on:industry_" + group, "personal_boards"))
+                    Frame("TRIGGER", p, ("on:industry_" + group, "personal_boards"))
                 ]
                 frames.extend(
-                    stage("card_bonus", int(i)) for i in self.installed_in_order(group)
+                    self.stage("card_bonus", int(i))
+                    for i in self.installed_in_order(group)
                 )
-                frames.append(Frame("TRIGGER", 0, ("on:industry_bonus", "tech_tiles")))
-                self.schedule(*frames, stage("industry_end"))
+                frames.append(Frame("TRIGGER", p, ("on:industry_bonus", "tech_tiles")))
+                self.schedule(*frames, self.stage("industry_end"))
             case "card_bonus":
                 self.card_abilities(args[0], "on:industry_bonus")
             case "offer_repeat":
                 effect, left = args
-                if left and self.can_pay(0, effect.cost):
-                    self.schedule(decision("repeat", effect, left))
+                if left and self.can_pay(p, effect.cost):
+                    self.schedule(self.decision("repeat", effect, left))
             case _:
                 raise ValueError(f"unknown solo stage {name}")
 
     def installed_in_order(self, group):
         for p, kind, card in self.state.log:
-            if p == 0 and kind == "install." + group:
+            if p == self.state.turn and kind == "install." + group:
                 yield self.spec.index["cards"][card]
 
     def card_abilities(self, i, trigger):
+        p = self.state.turn
         card = self.rules.cards[i]
         abilities = [a for a in card.abilities if a.trigger == trigger]
         if self.procedure.card_effects == "skip":
             if abilities:
-                self.state.log.append((0, "skip." + trigger, card.id))
+                self.state.log.append((p, "skip." + trigger, card.id))
         elif trigger == "immediate" and len(abilities) > 1:
-            self.schedule(decision("ability_order", tuple(enumerate(abilities))))
+            self.schedule(self.decision("ability_order", tuple(enumerate(abilities))))
         else:
-            self.schedule(*(Frame("ABILITY", 0, (a,)) for a in abilities))
+            self.schedule(*(Frame("ABILITY", p, (a,)) for a in abilities))
 
     def install_groups(self, i, free):
+        p = self.state.turn
         spec, s = self.spec, self.state
         if any(a.trigger == "pass" for a in self.rules.cards[i].abilities):
             return
         cost = max(
-            0, spec.settings.install_price + self.modifier(0, "automate.diamond_cost")
+            0, spec.settings.install_price + self.modifier(p, "automate.diamond_cost")
         )
-        if s.installed[i] >= 0 or (not free and s.diamonds[0] < cost):
+        if s.personal.installed[i] >= 0 or (not free and s.diamonds[p] < cost):
             return
         color = self.rules.cards[i].color
         for j, g in enumerate(spec.groups):
             if color in (spec.settings.columns[g], spec.settings.wild):
-                cap = spec.settings.capacity + s.modifiers[0].get(
+                cap = spec.settings.capacity + s.modifiers[p].get(
                     "automation.capacity." + g, 0
                 )
-                if np.count_nonzero(s.installed == j) < cap:
+                if np.count_nonzero(s.personal.installed == j) < cap:
                     yield g
 
     def special_effect(self, e):
+        p = self.state.turn
         s, spec = self.state, self.spec
         match e.op:
             case "optional_repeat":
-                self.schedule(stage("offer_repeat", e, self.amount(0, e.max)))
+                self.schedule(self.stage("offer_repeat", e, self.amount(p, e.max)))
             case "search_cards":
                 self.search_next(e, e.n, ())
             case "mixed_placement":
-                self.schedule(decision("mixed", e, e.terrain.max, e.road.max))
+                self.schedule(self.decision("mixed", e, e.terrain.max, e.road.max))
             case "move_support":
-                if s.passed[0] and s.round == self.rules.rounds.count:
+                if s.passed[p] and s.round == self.rules.rounds.count:
                     return
                 if e.actor == "player":
-                    self.schedule(decision("support"))
+                    self.schedule(self.decision("support"))
                 else:
                     s.tokens[1] = s.tokens[2]
-                    s.pass_icons[0] = s.pass_icons[1]
+                    s.personal.pass_icons[0] = s.personal.pass_icons[1]
             case "take_tech":
                 if any(
-                    t.enabled and not s.tech_tiles[0, i]
+                    t.enabled and not s.tech_tiles[p, i]
                     for i, t in enumerate(self.rules.tech_tiles)
                 ):
-                    self.schedule(decision("tech"))
+                    self.schedule(self.decision("tech"))
             case "industry":
-                queued = stage("open_industry", e.group)
-                end = stage("industry_end")
+                queued = self.stage("open_industry", e.group)
+                end = self.stage("industry_end")
                 if end not in s.stack:
                     self.schedule(queued)
                 else:
@@ -205,12 +208,12 @@ class SoloEffects:
                         i -= 1
                     s.stack.insert(i, queued)
             case "first_then":
-                n = s.modifiers[0].get(e.key, 0)
-                s.modifiers[0][e.key] = n + 1
-                self.effects(0, e.later if n else e.first)
+                n = s.modifiers[p].get(e.key, 0)
+                s.modifiers[p][e.key] = n + 1
+                self.effects(p, e.later if n else e.first)
             case "activate_marker":
                 i = spec.index["tracks"][e.track]
-                s.second[i] = max(s.second[i], 0)
+                s.personal.second[i] = max(s.personal.second[i], 0)
             case "allocate_steps":
                 groups = {}
                 for k in e.tracks:
@@ -220,12 +223,14 @@ class SoloEffects:
                     sorted(g for g, n in groups.items() if n == min(groups.values()))
                 )
                 if self.procedure.choose_tied_group:
-                    self.schedule(decision("allocate", tied, tuple(e.tracks), e.steps))
+                    self.schedule(
+                        self.decision("allocate", tied, tuple(e.tracks), e.steps)
+                    )
                 else:
                     self.schedule(
                         Frame(
                             "TRACK",
-                            0,
+                            p,
                             tuple(
                                 k
                                 for k in e.tracks
@@ -238,11 +243,12 @@ class SoloEffects:
                     )
             case "install_card":
                 if any(self.solo_choices("from_hand")):
-                    self.schedule(decision("from_hand"))
+                    self.schedule(self.decision("from_hand"))
             case _:
-                self.unresolved(0, e.op, getattr(e, "note_ref", e.op))
+                self.unresolved(p, e.op, getattr(e, "note_ref", e.op))
 
     def solo_choices(self, name, *args):
+        p = self.state.turn
         spec, s = self.spec, self.state
         if name == "search":
             yield from (
@@ -256,10 +262,10 @@ class SoloEffects:
         elif name == "mixed":
             e, tiles, roads = args
             if tiles and next(
-                self._targets(Frame("PLACE_TERRAIN", 0, tuple(e.terrain.types))), None
+                self._targets(Frame("PLACE_TERRAIN", p, tuple(e.terrain.types))), None
             ):
                 yield ("mixed", "terrain")
-            if roads and next(self._targets(Frame("PLACE_ROAD", 0)), None):
+            if roads and next(self._targets(Frame("PLACE_ROAD", p)), None):
                 yield ("mixed", "road")
             if (
                 tiles <= e.terrain.max - e.terrain.min
@@ -276,7 +282,7 @@ class SoloEffects:
             yield from (
                 ("tech", t.id)
                 for i, t in enumerate(self.rules.tech_tiles)
-                if t.enabled and not s.tech_tiles[0, i]
+                if t.enabled and not s.tech_tiles[p, i]
             )
         elif name in ("allocate", "industry"):
             yield from (
@@ -294,15 +300,16 @@ class SoloEffects:
             yield from (("install", g) for g in self.install_groups(*args))
         elif (
             name == "from_hand"
-            and s.hand[0].sum() > self.rules.rounds.hand_floor[s.round - 1]
+            and s.hand[p].sum() > self.rules.rounds.hand_floor[s.round - 1]
         ):
             yield from (
                 ("from_hand", self.rules.cards[i].id)
-                for i in np.flatnonzero(s.hand[0])
+                for i in np.flatnonzero(s.hand[p])
                 if any(self.install_groups(i, True))
             )
 
     def choose_solo(self, params, option):
+        p = self.state.turn
         name, *args = params
         s, spec = self.state, self.spec
         value = option[-1]
@@ -313,25 +320,25 @@ class SoloEffects:
                 if s.deck_top[0] == i:
                     s.deck_top[0] = -1
                 s.draw_pile[i] -= 1
-                s.hand[0, i] += 1
+                s.hand[p, i] += 1
                 self.search_next(effect, left - 1, ())
             case "repeat":
                 effect, left = args
                 if value == "accept":
                     self.schedule(
-                        Frame("EFFECT", 0, (effect.effect,)),
-                        stage("offer_repeat", effect, left - 1),
+                        Frame("EFFECT", p, (effect.effect,)),
+                        self.stage("offer_repeat", effect, left - 1),
                     )
-                    self._bill(0, effect.cost)
+                    self._bill(p, effect.cost)
             case "ability_order":
                 entries = args[0]
                 selected = int(value)
                 remaining = tuple((i, a) for i, a in entries if i != selected)
                 self.schedule(
-                    Frame("ABILITY", 0, (dict(entries)[selected],)),
-                    decision("ability_order", remaining)
+                    Frame("ABILITY", p, (dict(entries)[selected],)),
+                    self.decision("ability_order", remaining)
                     if len(remaining) > 1
-                    else Frame("ABILITY", 0, (remaining[0][1],)),
+                    else Frame("ABILITY", p, (remaining[0][1],)),
                 )
             case "mixed":
                 e, tiles, roads = args
@@ -339,14 +346,14 @@ class SoloEffects:
                     tile = value == "terrain"
                     if tiles + roads > 1:
                         self.schedule(
-                            decision(
+                            self.decision(
                                 "mixed", e, tiles - int(tile), roads - int(not tile)
                             )
                         )
                     self.schedule(
                         Frame(
                             "PLACE_TERRAIN" if tile else "PLACE_ROAD",
-                            0,
+                            p,
                             tuple(e.terrain.types) if tile else (),
                             1,
                             1,
@@ -355,18 +362,13 @@ class SoloEffects:
             case "support":
                 i = int(value)
                 s.tokens[2], s.tokens[0] = s.tokens[0], i
-                offset = sum(map(len, spec.settings.support[:i]))
-                s.support_tiles.fill(0)
-                for t in s.support_board[
-                    offset : offset + len(spec.settings.support[i])
-                ]:
-                    s.support_tiles[0, t] += 1
+                self.assign_support(p, i)
             case "tech":
                 i = spec.index["tech_tiles"][value]
-                s.tech_tiles[0, i] = 1
+                s.tech_tiles[p, i] = 1
                 self.schedule(
                     *(
-                        Frame("ABILITY", 0, (a,))
+                        Frame("ABILITY", p, (a,))
                         for a in self.rules.tech_tiles[i].abilities
                         if a.trigger == "immediate"
                     )
@@ -378,9 +380,9 @@ class SoloEffects:
                     for k in tracks
                     if self.rules.tracks[spec.index["tracks"][k]].group == value
                 )
-                self.schedule(Frame("TRACK", 0, keys, n, n))
+                self.schedule(Frame("TRACK", p, keys, n, n))
             case "industry":
-                self.schedule(stage("industry", value))
+                self.schedule(self.stage("industry", value))
             case "face":
                 self._terrain(*args, int(value))
             case "row":
@@ -397,19 +399,27 @@ class SoloEffects:
                 self._move_marker(args[0], int(value))
             case "from_hand":
                 i = spec.index["cards"][value]
-                s.hand[0, i] -= 1
-                s.tableau[0, i] += 1
-                self.schedule(decision("install", i, True))
+                s.hand[p, i] -= 1
+                s.tableau[p, i] += 1
+                self.schedule(self.decision("install", i, True))
                 if self.procedure.direct_install_is_play:
-                    self.schedule(Frame("TRIGGER", 0, ("on:play_card",)))
+                    self.schedule(Frame("TRIGGER", p, ("on:play_card",)))
             case "install":
                 if value != "decline":
                     i, free = args
                     if not free:
-                        s.diamonds[0] -= max(
+                        s.diamonds[p] -= max(
                             0,
                             spec.settings.install_price
-                            + self.modifier(0, "automate.diamond_cost"),
+                            + self.modifier(p, "automate.diamond_cost"),
                         )
-                    s.installed[i] = spec.groups.index(value)
-                    s.log.append((0, "install." + value, self.rules.cards[i].id))
+                    s.personal.installed[i] = spec.groups.index(value)
+                    s.log.append((p, "install." + value, self.rules.cards[i].id))
+
+    def assign_support(self, player, slot):
+        s = self.state
+        groups = self.spec.settings.support
+        offset = sum(map(len, groups[:slot]))
+        s.support_tiles[player].fill(0)
+        for tile in s.support_board[offset : offset + len(groups[slot])]:
+            s.support_tiles[player, tile] += 1

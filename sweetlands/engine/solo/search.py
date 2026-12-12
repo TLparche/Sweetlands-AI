@@ -4,8 +4,6 @@ import numpy as np
 
 from sweetlands.engine.state import Frame
 
-from .procedure import decision
-
 
 class CardSearch:
     __slots__ = ()
@@ -24,17 +22,18 @@ class CardSearch:
         )
 
     def search_next(self, effect, left, misses):
+        p = self.state.turn
         if left:
             if self.procedure.card_search == "choose":
                 if next(self.search_matches(effect), None) is not None:
-                    self.schedule(decision("search", effect, left))
+                    self.schedule(self.decision("search", effect, left))
                     return
             elif self.state.draw_pile.sum() > len(misses):
                 self.schedule(
-                    Frame("PROCEDURE_CHANCE", 0, ("reveal", effect, left, misses))
+                    Frame("PROCEDURE_CHANCE", p, ("reveal", effect, left, misses))
                 )
                 return
-        self.schedule(Frame("PROCEDURE_CHANCE", 0, ("shuffle",)))
+        self.schedule(Frame("PROCEDURE_CHANCE", p, ("shuffle",)))
 
     def _chance_weights(self, f):
         pile = self.state.draw_pile
@@ -69,7 +68,7 @@ class CardSearch:
         s.deck_top[0] = -1
         if self.matches_card(effect, i):
             s.draw_pile[i] -= 1
-            s.hand[0, i] += 1
+            s.hand[self.state.turn, i] += 1
             left -= 1
         else:
             misses = (*misses, i)

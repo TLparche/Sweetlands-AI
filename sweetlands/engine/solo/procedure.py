@@ -9,16 +9,16 @@ from sweetlands.engine.state import Frame
 from .spec import SoloState
 
 
-def stage(name, *args):
-    return Frame("PROCEDURE", 0, ((name, *args),))
+def stage(name, *args, player=0):
+    return Frame("PROCEDURE", player, ((name, *args),))
 
 
-def decision(name, *args):
-    return Frame("PROCEDURE_CHOICE", 0, (name, *args))
+def decision(name, *args, player=0):
+    return Frame("PROCEDURE_CHOICE", player, (name, *args))
 
 
 @dataclass(frozen=True, slots=True)
-class SoloProcedure(Procedure):
+class BoardProcedure(Procedure):
     free_limit: int | None = None
     character: str | None = None
     card_effects: str = "apply"
@@ -49,25 +49,22 @@ class SoloProcedure(Procedure):
         ):
             raise ValueError("negative solo option")
 
-    def make_state(self, spec, players, seed):
-        if players != 1 or self.card_effects not in ("skip", "apply"):
-            raise ValueError("invalid solo configuration")
-        return SoloState(spec, players, seed)
-
-    def start(self, game):
+    def seat_character(self, game, player, key):
         s, spec = game.state, game.spec
-        key = self.character or game.rules.characters[0].id
         i = spec.index["characters"][key]
         character = game.rules.characters[i]
-        s.characters[0] = i
-        s.boards[0] = spec.index["personal_boards"][character.board]
+        s.characters[player] = i
+        s.boards[player] = spec.index["personal_boards"][character.board]
         for dest, values in (
             (s.resources, character.starting_resources),
             (s.income, character.starting_income),
         ):
             for k, n in values.items():
-                dest[0, spec.index["resources"][k]] = n
-        s.diamonds[0] = character.starting_diamonds
+                dest[player, spec.index["resources"][k]] = n
+        s.diamonds[player] = character.starting_diamonds
+
+    def draw_support(self, game):
+        s, spec = game.state, game.spec
         pools = {}
         for category, n in game.rules.rounds.support_draws.items():
             ids = [
@@ -80,87 +77,47 @@ class SoloProcedure(Procedure):
             c for group in spec.settings.support for c in group
         ):
             s.support_board[i] = next(pools[category])
-        game.schedule(decision("support"), stage("begin"))
+
+    def scoring_frames(self, game, player):
+        score = game.spec.index["score_kinds"][game.spec.settings.score]
+        for i, rule in enumerate(game.rules.scoring):
+            if rule.enabled:
+                yield stage("before_score", i, score, player=player)
+                yield Frame("ABILITY", player, (rule,))
+                yield stage("after_score", i, score, player=player)
+
+    def cleanup_cards(self, game, player):
+        n = int(game.state.hand[player].sum()) - game.rules.rounds.cleanup_keep
+        if n > 0:
+            game.schedule(Frame("DISCARD", player, remaining=n, minimum=n))
+
+    def reset_round(self, game):
+        s = game.state
+        s.occupancy.fill(-1)
+        s.discs.fill(0)
+        s.flips_used.fill(False)
+        s.passed.fill(False)
+        for flags in s.modifiers:
+            for flag in game.spec.settings.round_flags or ():
+                flags.pop(flag, None)
 
     def advance(self, game, key, player):
-        s, rules = game.state, game.rules
         name, *args = key if isinstance(key, tuple) else (key,)
-        match name:
-            case "begin":
-                s.phase = (
-                    "income"
-                    if s.round == 1 and "start" in rules.rounds.skip_first
-                    else "start"
-                )
-                game.schedule(stage("income"))
-            case "income":
-                s.phase = "income"
-                s.eligible[:] = s.flipped
-                game.schedule(Frame("TRIGGER", 0, ("income",)), stage("turn"))
-            case "turn":
-                s.phase = "action"
-                s.eligible[:] = s.flipped
-                game.schedule(Frame("TURN", 0))
-            case "next":
-                if not s.passed[0]:
-                    game.schedule(stage("turn"))
-                elif (
-                    s.round == rules.rounds.count
-                    and "cleanup" in rules.rounds.skip_last
-                ):
-                    game.schedule(stage("finish"))
-                else:
-                    s.phase = "cleanup"
-                    n = int(s.hand[0].sum()) - rules.rounds.cleanup_keep
-                    game.schedule(
-                        *(
-                            [Frame("DISCARD", 0, remaining=n, minimum=n)]
-                            if n > 0
-                            else []
-                        ),
-                        stage("reset"),
-                    )
-            case "reset":
-                s.occupancy.fill(-1)
-                s.discs.fill(0)
-                s.flips_used.fill(False)
-                for flag in game.spec.settings.round_flags or ():
-                    s.modifiers[player].pop(flag, None)
-                s.passed.fill(False)
-                if s.round == rules.rounds.count:
-                    game.schedule(stage("finish"))
-                else:
-                    s.round += 1
-                    game.schedule(stage("begin"))
-            case "finish":
-                s.phase = "endgame"
-                score = game.spec.index["score_kinds"][game.spec.settings.score]
-                frames = []
-                for i, rule in enumerate(rules.scoring):
-                    if rule.enabled:
-                        frames.extend(
-                            (
-                                stage("before_score", i, score),
-                                Frame("ABILITY", 0, (rule,)),
-                                stage("after_score", i, score),
-                            )
-                        )
-                game.schedule(*frames, stage("terminal"))
-            case "before_score":
-                i, k = args
-                s.breakdown[i] = -s.points[0, k]
-            case "after_score":
-                i, k = args
-                s.breakdown[i] += s.points[0, k]
-            case "terminal":
-                s.phase = "terminal"
-            case _:
-                game.continue_solo(name, *args)
+        if name in ("before_score", "after_score"):
+            i, k = args
+            row = game.state.board_for(player).breakdown
+            points = game.state.points[player, k]
+            if name == "before_score":
+                row[i] = -points
+            else:
+                row[i] += points
+        else:
+            game.continue_solo(name, *args)
 
     def owned(self, game, player, section):
         if section == "cards" and self.card_effects == "skip":
             return
-        yield from super(SoloProcedure, self).owned(game, player, section)
+        yield from super(BoardProcedure, self).owned(game, player, section)
 
     def options(self, game, frame):
         yield from game.solo_choices(*frame.params)
@@ -197,13 +154,13 @@ class SoloProcedure(Procedure):
             )
         if kind == "build":
             return s.buildings[p, site] < 0 and (
-                site in spec.capitals or s.eligible[site]
+                site in spec.capitals or s.board_for(p).eligible[site]
             )
         if kind == "target":
             n = int(s.rabbits[p].sum())
             return (
                 n < len(spec.settings.rabbits)
-                and game.position(spec.settings.food)
+                and game.position(spec.settings.food, p)
                 >= spec.settings.rabbits[n].position
                 and s.buildings[p, site] >= 0
                 and not s.rabbits[p, site]
@@ -222,7 +179,7 @@ class SoloProcedure(Procedure):
         match metric:
             case "placed_terrain" | "flipped_terrain":
                 terrain = (
-                    s.terrain[p, s.flipped]
+                    s.terrain[p, s.board_for(p).flipped]
                     if metric == "flipped_terrain"
                     else s.terrain[p]
                 )
@@ -267,12 +224,12 @@ class SoloProcedure(Procedure):
             case "round_draw":
                 return game.rules.rounds.draw[s.round - 1]
             case "active_draw_areas":
-                return int(s.active_zones.sum())
+                return int(s.board_for(p).active_zones.sum())
             case "track_position":
-                return game.position(selector.track)
+                return game.position(selector.track, p)
             case "score_band":
                 track = game.rules.tracks[ix["tracks"][selector.track]]
-                return sum(game.position(selector.track) >= n for n in track.bands)
+                return sum(game.position(selector.track, p) >= n for n in track.bands)
             case "city_components":
                 return sum(
                     len({s.buildings[p, h] for h in group}) >= spec.settings.city_kinds
@@ -312,11 +269,11 @@ class SoloProcedure(Procedure):
             case "owned_icons":
                 return game.owned_icons(p, selector.icon)
             case "automated_cards":
-                return int(np.count_nonzero(s.installed >= 0))
+                return int(np.count_nonzero(s.board_for(p).installed >= 0))
             case "smallest_automated_column":
                 return min(
                     (
-                        np.count_nonzero(s.installed == i)
+                        np.count_nonzero(s.board_for(p).installed == i)
                         for i in range(len(spec.groups))
                     ),
                     default=0,
@@ -325,7 +282,7 @@ class SoloProcedure(Procedure):
                 return min(
                     (
                         sum(
-                            game.position(t.id)
+                            game.position(t.id, p)
                             for t in game.rules.tracks
                             if t.group == group
                         )
@@ -336,14 +293,14 @@ class SoloProcedure(Procedure):
             case "event_count":
                 return s.modifiers[p].get(selector.flag, 0)
             case "passed_industry_icons" | "industry_points_this_pass":
-                value = game.industry_icons()
+                value = game.industry_icons(p)
                 if not self.cumulative_industry and s.passed[p]:
-                    value -= int(s.pass_icons[0])
+                    value -= int(s.board_for(p).pass_icons[0])
                 return value
             case "satisfied_tower_requirements":
                 row = spec.rows[s.boards[p]][selector.building]
                 return int(
-                    bool(game.available_slots(row))
+                    bool(game.available_slots(row, p))
                     and game.condition(p, row.requires)
                     and any(
                         self.placement_allowed(game, p, "build", h, row.building)
@@ -351,4 +308,64 @@ class SoloProcedure(Procedure):
                     )
                 )
             case _:
-                return super(SoloProcedure, self).count(game, p, selector)
+                return super(BoardProcedure, self).count(game, p, selector)
+
+
+@dataclass(frozen=True, slots=True)
+class SoloProcedure(BoardProcedure):
+    def make_state(self, spec, players, seed):
+        if players != 1 or self.card_effects not in ("skip", "apply"):
+            raise ValueError("invalid solo configuration")
+        return SoloState(spec, players, seed)
+
+    def start(self, game):
+        key = self.character or game.rules.characters[0].id
+        self.seat_character(game, 0, key)
+        self.draw_support(game)
+        game.schedule(decision("support"), stage("begin"))
+
+    def advance(self, game, key, player):
+        s, rules = game.state, game.rules
+        name = key[0] if isinstance(key, tuple) else key
+        match name:
+            case "begin":
+                s.phase = (
+                    "income"
+                    if s.round == 1 and "start" in rules.rounds.skip_first
+                    else "start"
+                )
+                game.schedule(stage("income"))
+            case "income":
+                s.phase = "income"
+                s.personal.eligible[:] = s.personal.flipped
+                game.schedule(Frame("TRIGGER", 0, ("income",)), stage("turn"))
+            case "turn":
+                s.phase = "action"
+                s.personal.eligible[:] = s.personal.flipped
+                game.schedule(Frame("TURN", 0))
+            case "next":
+                if not s.passed[0]:
+                    game.schedule(stage("turn"))
+                elif (
+                    s.round == rules.rounds.count
+                    and "cleanup" in rules.rounds.skip_last
+                ):
+                    game.schedule(stage("finish"))
+                else:
+                    s.phase = "cleanup"
+                    game.schedule(stage("reset"))
+                    self.cleanup_cards(game, player)
+            case "reset":
+                self.reset_round(game)
+                if s.round == rules.rounds.count:
+                    game.schedule(stage("finish"))
+                else:
+                    s.round += 1
+                    game.schedule(stage("begin"))
+            case "finish":
+                game.schedule(*self.scoring_frames(game, player), stage("terminal"))
+                s.phase = "endgame"
+            case "terminal":
+                s.phase = "terminal"
+            case _:
+                super(SoloProcedure, self).advance(game, key, player)

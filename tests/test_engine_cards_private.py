@@ -26,6 +26,8 @@ def card_stage():
     stage = Path(effective_dir(root))
     cases = stage.parent / "scenarios" / "cards.json"
     if not cases.is_file():
+        cases = root / "scenarios" / "cards.json"
+    if not cases.is_file():
         pytest.skip("private card scenarios unavailable")
     report = validate(stage, allow_draft=True)
     assert report["valid"] and not report["warnings"] and report["manual"]["count"] == 0

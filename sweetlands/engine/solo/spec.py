@@ -3,14 +3,15 @@ from collections import defaultdict
 
 import numpy as np
 
+from sweetlands.engine.components import for_players
 from sweetlands.engine.layout import GameSpec, Topology
 from sweetlands.engine.state import State
 from sweetlands.extract.geometry import DIRECTIONS
 from sweetlands.paths import private_dir
 
 
-class SoloSpec(GameSpec):
-    def __init__(self, ruleset, geometry=None):
+class BoardSpec(GameSpec):
+    def __init__(self, ruleset, geometry=None, extra_actions=()):
         side = ruleset.maps[0].sides[0]
         settings = ruleset.rounds.solo
         if settings is None:
@@ -104,7 +105,12 @@ class SoloSpec(GameSpec):
             ),
         ]
         super().__init__(
-            ruleset, topology, procedure_actions=sorted(actions) + sorted(card_actions)
+            ruleset,
+            topology,
+            players=ruleset.meta.players[0],
+            procedure_actions=sorted(actions)
+            + sorted(card_actions)
+            + sorted(extra_actions),
         )
         self.settings = self.rules.rounds.solo
         self.special_terrain = {
@@ -190,7 +196,19 @@ class SoloSpec(GameSpec):
         ]
 
 
+class SoloSpec(BoardSpec):
+    def __init__(self, ruleset, geometry=None):
+        super().__init__(for_players(ruleset, 1), geometry)
+
+
 class SoloState(State):
+    def board_for(self, player):
+        return self
+
+    @property
+    def personal(self):
+        return self
+
     extra = (
         "flipped",
         "eligible",

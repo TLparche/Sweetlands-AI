@@ -118,8 +118,14 @@ def evaluate(
 
 def format_table(result):
     overall = result["overall"]
+    seats = result.get("by_seat")
+    rows = (
+        [{"character": str(row["seat"] + 1), **row} for row in seats]
+        if seats
+        else result["by_character"]
+    )
     columns = [
-        "캐릭터",
+        "좌석" if seats else "캐릭터",
         "판수",
         "평균",
         "표준편차",
@@ -127,9 +133,10 @@ def format_table(result):
         *[f"P(점수>{t})" for t in overall["exceedance"]],
         "초/판",
         "결정/판",
+        *(["승률"] if seats else []),
     ]
     lines = ["\t".join(columns)]
-    for row in [*result["by_character"], {"character": "전체", **overall}]:
+    for row in [*rows, {"character": "전체", **overall}]:
         lines.append(
             "\t".join(
                 [
@@ -141,6 +148,7 @@ def format_table(result):
                     *(f"{x:.2%}" for x in row["exceedance"].values()),
                     f"{row['seconds_per_game']:.4f}",
                     f"{row['decisions_per_game']:.2f}",
+                    *([f"{row['win_rate']:.2%}"] if seats else []),
                 ]
             )
         )

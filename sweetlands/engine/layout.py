@@ -7,6 +7,8 @@ from sweetlands.extract.geometry import DIRECTIONS, _corners
 from sweetlands.ruleset import Ruleset, canonical_json
 from sweetlands.ruleset.dsl import Choice, Model
 
+from .components import for_players
+
 
 @dataclass(frozen=True, slots=True)
 class Topology:
@@ -103,7 +105,8 @@ def _choice_width(node):
 
 
 class GameSpec:
-    def __init__(self, ruleset, topology=None, *, procedure_actions=()):
+    def __init__(self, ruleset, topology=None, *, procedure_actions=(), players=1):
+        ruleset = for_players(ruleset, players)
         data = canonical_json(ruleset)
         self.rules = r = Ruleset.model_validate_json(data)
         self.ruleset_hash = hashlib.sha256(data.encode()).hexdigest()

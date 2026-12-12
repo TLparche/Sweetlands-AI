@@ -25,7 +25,10 @@ def real_bundle():
     geometry = root / "inventory" / "geometry.json"
     if not (path / "rounds.json").is_file() or not geometry.is_file():
         pytest.skip("solo stage or geometry unavailable")
-    return load_spec(path, geometry), path.parent / "scenarios"
+    scenarios = path.parent / "scenarios"
+    if not scenarios.is_dir():
+        scenarios = root / "scenarios"
+    return load_spec(path, geometry), scenarios
 
 
 @pytest.mark.parametrize("seed", [3, 18, 54])
