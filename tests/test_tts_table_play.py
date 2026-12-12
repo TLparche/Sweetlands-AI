@@ -20,6 +20,7 @@ def spec(obj):
         "guid": guid,
         "type": "Card" if "CardID" in obj else kind,
         "position": {axis.lower(): transform["pos" + axis] for axis in "XYZ"},
+        "locked": obj.get("Locked", False),
         "notes": obj.get("GMNotes", ""),
         "tags": obj.get("Tags", []),
         "down": 90 < transform["rotZ"] % 360 < 270,
@@ -265,6 +266,7 @@ def test_solo_play_from_hud(built, character, seed):
     rec = play.saved()
     play.check(rec)
     play.click("auto")
+    play.click("all")
     decisions = Counter()
     for step in range(500):
         if rec["snapshot"]["state"]["phase"] == "terminal":

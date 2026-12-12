@@ -38,6 +38,8 @@ end
 
 function stub.add_object(spec)
     local guid = assert(spec.guid)
+    local restored = guid:match("^stub(%d+)")
+    if restored then serial = math.max(serial,tonumber(restored)) end
     assert(not objects[guid], "duplicate object")
     local state = copy(spec)
     local position = state.position or {x = 0, y = 0, z = 0}
@@ -53,6 +55,8 @@ function stub.add_object(spec)
     end
     function obj.getRotation() return copy(state.rotation or {x=0,y=0,z=0}) end
     function obj.setLock(v) state.locked = v end
+    function obj.getLock() return state.locked or false end
+    function obj.getHighlight() return state.highlight end
     function obj.setColorTint(c) state.tint = c end
     function obj.highlightOn(c) state.highlight = c end
     function obj.highlightOff() state.highlight = nil end
@@ -221,7 +225,43 @@ function stub.advance(n)
     end
 end
 
+function stub.pickup(color, obj)
+    if obj.getLock() or obj.interactable==false then return false end
+    obj.held_by_color = color
+    onObjectPickUp(color,obj)
+    return true
+end
+
+function stub.pull(color, bag)
+    if bag.interactable==false then return end
+    local obj = bag.takeObject({position=bag.getPosition()})
+    onObjectLeaveContainer(bag,obj)
+    stub.pickup(color,obj)
+    return obj
+end
+
+function stub.drop(color, obj, position)
+    if obj.held_by_color~=color then return false end
+    obj.held_by_color = nil
+    obj.setPosition(position)
+    onObjectDrop(color,obj)
+    return true
+end
+
+function stub.rotate(color, obj)
+    if obj.getLock() then return false end
+    local spin, old = obj.getRotation().y,obj.getRotation().z
+    local flip = (old+180)%360
+    if tryObjectRotate and not tryObjectRotate(obj,spin,flip,color,spin,old) then return false end
+    obj.setRotation({0,spin,flip})
+    onObjectRotate(obj,spin,flip,color,spin,old)
+    return true
+end
+
+local global_lines = {}
 local global_object = {UI = ui()}
+function global_object.getVectorLines() return copy(global_lines) end
+function global_object.setVectorLines(lines) global_lines = copy(lines) end
 function global_object.call(name, params) return assert(_G[name], "unknown global")(params) end
 local players = setmetatable({}, {__index = function(t, color)
     local player = {color = color, seated = false}
