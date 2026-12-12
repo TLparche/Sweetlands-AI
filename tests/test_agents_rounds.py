@@ -11,7 +11,7 @@ from sweetlands.agents.rounds import RoundPlanner, _zone_gaps
 from sweetlands.engine import CHANCE
 from sweetlands.engine.solo import SoloGame
 from sweetlands.eval import cli
-from sweetlands.ruleset.dsl import Count, Points, Repeat
+from sweetlands.ruleset.dsl import Count, Number, Points, Repeat
 
 
 def settings():
@@ -147,6 +147,23 @@ def test_zone_needs_both_terrain_and_a_road():
     game.state.roads[0, next(iter(edges))] = True
     land, road = _zone_gaps(game)
     assert land[0] == road[0] == 0
+
+
+def test_play_competes_with_spending_the_hand_on_an_open_action(monkeypatch):
+    game = turn()
+    game.spec.slots[0][1].cost.append(Number(op="discard", n=1))
+    game.state.hand[0].fill(0)
+    game.state.hand[0, game.spec.index["cards"]["note"]] = 1
+    game.state.discs[0] = 0
+    plan = RoundPlanner(0, settings()).policy(game)
+    plan.profile["weights"].update(hand_price=1, minimum_play=0)
+    decision = plan.decision(game)
+    monkeypatch.setattr(type(decision), "card", lambda self, key: 5)
+    assert decision.turn("card", ["note"]) == -np.inf
+    game.state.discs[0] = 1
+    assert plan.decision(game).turn("card", ["note"]) == 5
+    plan.profile["weights"]["minimum_play"] = 6
+    assert plan.decision(game).turn("card", ["note"]) == -np.inf
 
 
 def test_terminal_search_can_use_round_planner_without_changing_its_sample_rng():

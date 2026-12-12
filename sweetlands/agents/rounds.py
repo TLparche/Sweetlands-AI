@@ -117,6 +117,33 @@ class _RoundDecision(_PlanDecision):
         return value
 
     @cached_property
+    def hand_action_value(self):
+        if self.s.discs[0] and self.g.rules.rounds.personal_disc_waives_hand_cost:
+            return 0.0
+        best = 0.0
+        for kind, *args in self.g._turn_options(0):
+            if kind != "space":
+                continue
+            _, slot = self.spec.slots[self.spec.slot_index[tuple(args)]]
+            cost = sum(
+                self.g.amount(0, e.n)
+                for e in slot.cost
+                if e.op == "discard" and not e.up_to
+            )
+            if cost:
+                spare = max(0, self.hand - cost)
+                best = max(best, super().turn(kind, args) / (cost * (1 + spare)))
+        return best
+
+    def turn(self, kind, args):
+        if kind == "card" and "hand_price" in self.w:
+            net = self.card(args[0]) - self.w["hand_price"] * self.hand_action_value
+            if net < self.w["minimum_play"]:
+                return -float("inf")
+            return net
+        return super().turn(kind, args)
+
+    @cached_property
     def diamond_reserve(self):
         unfinished = sum(
             self.g.position(key) < self.spec.track_limit[self.spec.index["tracks"][key]]
