@@ -103,7 +103,7 @@ class Pair:
             exc.add_note(f"seed={seed} step={step} config={config} history={history}")
             try:
                 expected, actual = digest(py), self.state(g)
-            except Exception as diagnostic_error:
+            except (LuaError, ValueError, TypeError) as diagnostic_error:
                 exc.add_note(f"digest comparison failed: {diagnostic_error}")
             else:
                 delta = {
@@ -190,6 +190,22 @@ def test_illegal_key_and_rng_snapshot(toy):
             api.apply(copy, key)
         assert toy.json.encode(api.snapshot(g)) == toy.json.encode(api.snapshot(copy))
     assert saw_chance
+
+
+def test_divergence_reports_replay_context(toy, monkeypatch):
+    original = toy.state
+
+    def divergent(game):
+        state = original(game)
+        state["round"] += 1
+        return state
+
+    monkeypatch.setattr(toy, "state", divergent)
+    with pytest.raises(AssertionError) as caught:
+        toy.rollout(3, {})
+    notes = caught.value.__notes__
+    assert "seed=3 step=0" in notes[0] and "history=[]" in notes[0]
+    assert "'round': (1, 2)" in notes[1]
 
 
 def test_failed_required_placement_is_atomic():
