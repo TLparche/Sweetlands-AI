@@ -119,12 +119,21 @@ def test_search_legal_hidden_order_and_parent(bundle):
         pytest.fail("expected a chance decision")
 
 
-@pytest.mark.gpu
-def test_cuda_forward_backward(bundle):
+def pytest_generate_tests(metafunc):
+    if "gpu_device" not in metafunc.fixturenames:
+        return
+    metafunc.config.addinivalue_line("markers", "gpu: requires a CUDA device")
+    marks = [pytest.mark.gpu]
+    if "gpu" not in metafunc.config.option.markexpr:
+        marks.append(pytest.mark.skip(reason="select CUDA checks with -m gpu"))
+    metafunc.parametrize("gpu_device", [pytest.param("cuda", marks=marks)])
+
+
+def test_cuda_forward_backward(bundle, gpu_device):
     if not torch.cuda.is_available():
         pytest.skip("CUDA unavailable")
     game, encode, net = bundle
-    model = net.cuda()
-    logits, values, hist, expected = model(batch([encode(game)], "cuda"))
+    model = net.to(gpu_device)
+    logits, values, hist, expected = model(batch([encode(game)], gpu_device))
     (values.sum() + hist.sum() + expected.sum() + logits.sum()).backward()
     assert torch.isfinite(model.policy.weight.grad).all()

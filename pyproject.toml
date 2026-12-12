@@ -58,6 +58,5 @@ url = "https://download.pytorch.org/whl/cpu"
 explicit = true
 
 [tool.pytest.ini_options]
-markers = ["private: requires local private data", "gpu: requires a CUDA device"]
-addopts = "-m 'not gpu'"
+markers = ["private: requires local private data"]
 testpaths = ["tests"]
