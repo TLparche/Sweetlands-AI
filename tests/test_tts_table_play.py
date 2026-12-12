@@ -80,6 +80,9 @@ class Play:
         self.h.call(self.buttons[id_], self.g.Player[self.color], "-1", id_)
         self.h.advance(64)
 
+    def pick_side(self):
+        self.click(f"pick{len(self.g.SL_DATA.engine.rules.characters) + 1}")
+
     def saved(self):
         return json.loads(self.h.call("onSave"))
 
@@ -233,7 +236,7 @@ class Play:
 def test_restore_inflight_scene_and_reject_foreign_seat(built):
     play = Play(built, "Brown")
     play.click("pick1")
-    play.click("pick4")
+    play.pick_side()
     button = play.prefix + "start"
     play.h.call(play.buttons[button], play.g.Player.Brown, "-1", button)
     saved = play.saved()
@@ -257,7 +260,7 @@ def test_solo_play_from_hud(built, character, seed):
     play.h.lua.eval("math.randomseed")(seed)
     rng = random.Random(seed)
     play.click(f"pick{character + 1}")
-    play.click("pick4")
+    play.pick_side()
     play.click("start")
     rec = play.saved()
     play.check(rec)
