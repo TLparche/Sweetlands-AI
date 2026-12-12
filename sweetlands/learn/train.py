@@ -4,6 +4,7 @@ import math
 import shutil
 import subprocess
 from collections import Counter
+from itertools import pairwise
 from pathlib import Path
 from time import perf_counter
 
@@ -33,6 +34,7 @@ def main(argv=None):
     parser.add_argument("--demo-games", type=int, default=24)
     parser.add_argument("--seed", type=int, default=0)
     parser.add_argument("--initial", type=Path)
+    parser.add_argument("--score-reference", type=Path)
     parser.add_argument("--ruleset", type=Path)
     parser.add_argument("--characters", nargs="+")
     parser.add_argument("--shaping", action="store_true")
@@ -47,6 +49,7 @@ def main(argv=None):
             and (args.hours <= 0 or not math.isfinite(args.hours))
         )
         or (args.initial_only and args.initial)
+        or (args.initial and args.score_reference)
         or args.seed < 0
         or min(args.simulations, args.candidates) < 2
     ):
@@ -138,8 +141,27 @@ def train(args):
         else:
             demos, _ = workers.collect(jobs("imitate", 0, args.demo_games))
             scores = [ep.score for ep in demos]
-            bounds = list(map(float, bin_edges(scores)))
-            center, scale = float(np.mean(scores)), max(1.0, float(np.std(scores)))
+            if args.score_reference:
+                reference = json.loads(args.score_reference.read_bytes())
+                if (
+                    reference["signature"] != spec.signature
+                    or reference["seed_panel"] != view["sealed_sha256"]
+                ):
+                    raise ValueError("score reference and training panel differ")
+                bounds = reference["boundaries"]
+                center, scale = reference["center"], reference["scale"]
+                if (
+                    not math.isfinite(center)
+                    or not math.isfinite(scale)
+                    or scale <= 0
+                    or not bounds
+                    or not all(map(math.isfinite, bounds))
+                    or any(a >= b for a, b in pairwise(bounds))
+                ):
+                    raise ValueError("invalid score reference")
+            else:
+                bounds = list(map(float, bin_edges(scores)))
+                center, scale = float(np.mean(scores)), max(1.0, float(np.std(scores)))
             model = Network(
                 structure(spec), Encoder(spec)(game), bounds, center, scale
             ).to(args.device)
