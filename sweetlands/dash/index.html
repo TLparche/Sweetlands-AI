@@ -1,0 +1,354 @@
+<!doctype html>
+<html lang="ko">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>학습·평가 점수 대시보드</title>
+<style>
+:root {
+  color-scheme: light;
+  --bg: #f3f5fa; --paper: #fff; --ink: #192438; --muted: #546379;
+  --line: #dbe1eb; --grid: #c5cddd; --accent: #4841aa; --tint: #eeedfa;
+  --range: #aaa4e3; --second: #08766f; --spot: #37337f; --spot-ink: #fff;
+  --spot-muted: #e0dfff; --warn: #894a15;
+}
+:root[data-theme="dark"] {
+  color-scheme: dark;
+  --bg: #131923; --paper: #1d2633; --ink: #eff2fb; --muted: #b3bed0;
+  --line: #354154; --grid: #546177; --accent: #b5b0ff; --tint: #302f50;
+  --range: #7d77b9; --second: #72ccc3; --spot: #443d88; --spot-muted: #e7e5ff;
+  --warn: #efbc89;
+}
+* { box-sizing: border-box; }
+body { margin: 0; background: var(--bg); color: var(--ink); font: 15px/1.5 "Inter", "Malgun Gothic", system-ui, sans-serif; }
+button, select { font: inherit; color: inherit; }
+button, select { border: 1px solid var(--line); background: var(--paper); border-radius: 7px; padding: 7px 12px; }
+button { display: inline-flex; gap: 7px; align-items: center; cursor: pointer; }
+button:hover, select:hover { border-color: var(--accent); }
+:focus-visible { outline: 3px solid var(--accent); outline-offset: 3px; }
+h1, h2, h3, p, dl, dd, figure { margin: 0; }
+header { background: var(--paper); border-bottom: 1px solid var(--line); }
+header > div, main { width: min(1250px, 100%); padding-inline: clamp(16px, 4vw, 56px); margin: auto; }
+header > div, .title, .status, .section-title, .legend { display: flex; align-items: center; gap: 12px; }
+header > div { min-height: 76px; justify-content: space-between; }
+h1 { font-size: clamp(18px, 2.3vw, 24px); letter-spacing: -.055em; }
+#mark { background: var(--spot); color: white; border-radius: 10px; padding: 6px; flex: none; }
+.status { color: var(--muted); font-size: 13px; }
+.status button { color: var(--ink); }
+.section-title { justify-content: space-between; flex-wrap: wrap; gap: 8px 16px; margin-bottom: 14px; }
+h2 { font-size: 21px; letter-spacing: -.05em; }
+h3 { font-size: 15px; }
+main { padding-block: 28px 48px; }
+section + section { margin-top: 28px; }
+.small, figcaption, dt, th { color: var(--muted); font-size: 13px; }
+.cards { display: grid; grid-template-columns: 1.3fr repeat(4, 1fr); gap: 10px; }
+.card { background: var(--paper); padding: 16px 18px 15px; border: 1px solid var(--line); border-radius: 10px; min-width: 0; }
+.card:first-child { background: var(--spot); color: var(--spot-ink); border-color: var(--spot); }
+.card:first-child dt, .card:first-child .note { color: var(--spot-muted); }
+dt { font-weight: 650; }
+dd, td, .plot-row, .axis { font-variant-numeric: tabular-nums; }
+.value { font-size: clamp(23px, 2.6vw, 35px); font-weight: 700; letter-spacing: -.045em; line-height: 1.2; margin: 10px 0 4px; }
+.unit { font-size: 14px; margin-left: 3px; font-weight: 500; }
+.note { font-size: 12px; color: var(--muted); overflow-wrap: anywhere; }
+#problems { color: var(--warn); margin-top: 12px; white-space: pre-line; }
+.panel { background: var(--paper); border: 1px solid var(--line); border-radius: 12px; padding: clamp(16px, 2.2vw, 26px); }
+.empty { border: 1px dashed var(--grid); border-radius: 8px; padding: 16px 20px; display: flex; align-items: center; gap: 14px; }
+.empty svg { color: var(--accent); flex: none; }
+.empty strong { display: block; }
+.empty p { margin-top: 3px; overflow-wrap: anywhere; }
+code { font-family: ui-monospace, monospace; font-size: .95em; }
+.legend { flex-wrap: wrap; color: var(--muted); font-size: 12px; gap: 4px 16px; }
+.legend span { display: inline-flex; align-items: center; gap: 6px; }
+.dot, .bar, .stroke, .band, .dashes { display: inline-block; }
+.dot { width: 9px; height: 9px; border-radius: 50%; background: var(--accent); }
+.bar, .band { width: 20px; height: 5px; background: var(--range); border-radius: 3px; }
+.band { height: 12px; opacity: .5; }
+.stroke, .dashes { width: 22px; border-top: 2px solid var(--accent); }
+.dashes { border-color: var(--second); border-top-style: dashed; }
+.figures { display: grid; grid-template-columns: 1.25fr 1fr; gap: 22px; }
+figure { min-width: 0; }
+figure .legend { margin: 7px 0 0; }
+.chart { width: 100%; display: block; overflow: visible; }
+svg text { fill: var(--muted); font-family: inherit; font-size: 11px; }
+.axis-line { stroke: var(--grid); stroke-dasharray: 3 4; }
+.zero { stroke: var(--muted); stroke-dasharray: none; }
+.plot-row { display: grid; grid-template-columns: minmax(145px, 1.15fr) minmax(170px, 3fr) minmax(130px, .85fr); align-items: center; column-gap: 20px; }
+.plot-row + .plot-row { border-top: 1px solid var(--line); }
+.plot-head { font-size: 12px; color: var(--muted); }
+.plot-label, .plot-value { padding: 8px 0; overflow-wrap: anywhere; }
+.plot-label strong, .plot-value strong { display: block; font-size: 15px; }
+.plot-label small, .plot-value small { color: var(--muted); display: block; font-size: 12px; }
+.plot-value { text-align: right; }
+.plot-head > :last-child { text-align: right; }
+.group-heading { margin: 13px 0 0; padding: 6px 10px; background: var(--tint); color: var(--accent); font-size: 13px; overflow-wrap: anywhere; }
+.scroll-table { overflow-x: auto; }
+table { border-collapse: collapse; width: 100%; font-variant-numeric: tabular-nums; white-space: nowrap; }
+th, td { padding: 9px 12px; text-align: right; border-bottom: 1px solid var(--line); }
+th { font-weight: 600; }
+td:first-child, th:first-child { text-align: left; padding-left: 0; }
+tbody tr:last-child td { border-bottom: 0; }
+label { color: var(--muted); font-size: 13px; max-width: 100%; }
+select { margin-left: 6px; max-width: min(100%, 370px); }
+[hidden] { display: none !important; }
+@media (max-width: 860px) {
+  .cards { grid-template-columns: repeat(6, minmax(0, 1fr)); }
+  .card { grid-column: span 2; }
+  .card:nth-last-child(-n+2) { grid-column: span 3; }
+  .figures { grid-template-columns: 1fr; }
+}
+@media (max-width: 620px) {
+  header > div { min-height: 61px; }
+  .title { gap: 7px; }
+  .status { gap: 5px; }
+  #poll-label { display: none; }
+  .status button { padding: 7px; font-size: 12px; }
+  main { padding-block: 19px 32px; }
+  .cards { grid-template-columns: repeat(2, minmax(0, 1fr)); gap: 7px; }
+  .card, .card:nth-last-child(-n+2) { grid-column: auto; padding: 12px; }
+  .card:first-child { grid-column: 1 / -1; }
+  .card:first-child .value { display: inline-block; margin-right: 8px; }
+  .card:first-child .note { display: inline; }
+  .plot-row { grid-template-columns: minmax(0, 1fr) auto; gap: 0 8px; }
+  .plot-row > svg { grid-column: 1 / -1; grid-row: 2; }
+  .plot-label, .plot-value { padding-block: 6px 0; }
+  select { display: block; margin: 3px 0 0; }
+  .empty { padding: 12px; }
+  .section-title { align-items: flex-start; }
+}
+</style>
+</head>
+<body>
+<header><div>
+  <div class="title"><svg id="mark" width="34" height="34" viewBox="0 0 24 24" aria-hidden="true"><path d="M2 20h20M3 15l5-6 5 3 8-9" fill="none" stroke="currentColor" stroke-width="2.4" stroke-linejoin="round"/></svg><h1>학습·평가 점수</h1></div>
+  <div class="status"><span id="poll-label">10초마다 갱신</span><button id="theme" type="button">테마 전환</button></div>
+</div></header>
+<main>
+  <section aria-labelledby="summary-title">
+    <div class="section-title"><h2 id="summary-title">실험 요약</h2><span class="small" id="counts"></span></div>
+    <div class="cards" id="cards"></div>
+    <p id="problems" role="status"></p>
+  </section>
+  <section class="panel" aria-labelledby="training-title">
+    <div class="section-title"><h2 id="training-title">학습 곡선</h2><label id="run-label" hidden>학습 실행 <select id="run"></select></label></div>
+    <div id="training-empty" class="empty" hidden><svg width="27" height="28" viewBox="0 0 28 28" aria-hidden="true"><path d="M3 3v21h22M7 17l5-6 4 2 7-8" fill="none" stroke="currentColor" stroke-width="2" stroke-linejoin="round"/></svg><div><strong>학습 기록 없음</strong><p class="small"><code>MetricsWriter(run_dir).write(…)</code>로 <code>runs/&lt;run&gt;/metrics.jsonl</code>에 기록하세요.</p></div></div>
+    <div id="training" class="figures"></div>
+  </section>
+  <section class="panel" aria-labelledby="evaluation-title">
+    <div class="section-title"><h2 id="evaluation-title">평가 비교</h2><div class="legend"><span><i class="dot"></i>평균</span><span><i class="bar"></i>P10~P90</span></div></div>
+    <div id="evaluations"></div>
+  </section>
+  <section class="panel" aria-labelledby="character-title">
+    <div class="section-title"><h2 id="character-title">캐릭터별 점수</h2><label id="eval-label" hidden>평가 파일 <select id="evaluation"></select></label></div>
+    <div id="characters" class="scroll-table"></div>
+  </section>
+  <section class="panel" aria-labelledby="bench-title">
+    <div class="section-title"><h2 id="bench-title">엔진 처리량</h2></div><div id="benches" class="scroll-table"></div>
+  </section>
+</main>
+<script>
+"use strict";
+const get = id => document.getElementById(id);
+const formatter = new Intl.NumberFormat("ko-KR", {maximumFractionDigits: 2});
+const num = value => Number.isFinite(value) ? formatter.format(value) : "—";
+const pct = value => Number.isFinite(value) ? num(value * 100) + "%" : "—";
+const filename = label => label.split("/").at(-1).replace(/\.jsonl?$/, "");
+const el = (tag, text, cls) => {
+  const node = document.createElement(tag);
+  if (text != null) node.textContent = text;
+  if (cls) node.className = cls;
+  return node;
+};
+function svg(tag, attrs, text) {
+  const node = document.createElementNS(get("mark").namespaceURI, tag);
+  for (const [key, value] of Object.entries(attrs)) node.setAttribute(key, value);
+  if (text != null) node.textContent = text;
+  return node;
+}
+function theme(dark) {
+  document.documentElement.dataset.theme = dark ? "dark" : "light";
+  get("theme").textContent = dark ? "밝은 테마로" : "어두운 테마로";
+}
+const preference = matchMedia("(prefers-color-scheme: dark)");
+theme(localStorage.theme ? localStorage.theme === "dark" : preference.matches);
+preference.onchange = event => { if (!localStorage.theme) theme(event.matches); };
+get("theme").onclick = () => {
+  theme(document.documentElement.dataset.theme !== "dark");
+  localStorage.theme = document.documentElement.dataset.theme;
+};
+let data;
+function card(label, value, unit, note) {
+  const box = el("dl", null, "card");
+  const reading = el("dd", value, "value");
+  if (unit && value !== "—") reading.append(el("span", unit, "unit"));
+  box.append(el("dt", label), reading, el("dd", note, "note"));
+  return box;
+}
+function overview() {
+  const best = data.best;
+  const bench = data.benchmarks[0];
+  const date = data.updated_at ? new Date(data.updated_at) : null;
+  const source = best?.label || "기록 없음";
+  get("counts").textContent = "학습 실행 " + data.runs.length + "개 · 평가 " + data.evaluations.length + "개 · 벤치 " + data.benchmarks.length + "개";
+  get("cards").replaceChildren(
+    card("최근 최고 평균 점수", num(best?.mean), "점", source),
+    card("250점 초과율", pct(best?.gt250), "", "최고 평균 기록 기준"),
+    card("300점 초과율", pct(best?.gt300), "", "최고 평균 기록 기준"),
+    card("엔진 결정/초", num(bench?.decisions_per_second), "", bench ? filename(bench.label) : "벤치 기록 없음"),
+    card("마지막 데이터 갱신", date ? date.toLocaleTimeString("ko-KR", {hour12: false}) : "—", "", date ? date.toLocaleDateString("ko-KR") : "기록 없음")
+  );
+}
+function choices(id, rows, key) {
+  const select = get(id);
+  const previous = select.value;
+  select.replaceChildren(...rows.map(row => new Option(row[key], row[key])));
+  if (rows.some(row => row[key] === previous)) select.value = previous;
+  return select.value;
+}
+function scoreAxis(values) {
+  let low = 0, high = 300;
+  for (const value of values) {
+    if (Number.isFinite(value)) { low = Math.min(low, value); high = Math.max(high, value); }
+  }
+  const step = 10 ** Math.floor(Math.log10(high - low) - 1);
+  if (low < 0) low = Math.min(low, -high / 8);
+  low = Math.floor(low / step) * step;
+  high = Math.ceil(high / step) * step;
+  const ticks = [...new Set([low, 0, 250, 300])];
+  if (high - 300 > (high - low) / 8) ticks.push(high);
+  return {low, high, ticks};
+}
+const line = (x1, y1, x2, y2, attrs) => svg("line", {x1, y1, x2, y2, ...attrs});
+function horizontalChart(axis, stats) {
+  const height = stats ? 26 : 24;
+  const chart = svg("svg", {width: "100%", height, "aria-hidden": true});
+  const x = val => (4 + 92 * (val - axis.low) / (axis.high - axis.low)) + "%";
+  for (const tick of axis.ticks) {
+    if (stats) chart.append(line(x(tick), 0, x(tick), height, {class: tick === 0 ? "axis-line zero" : "axis-line"}));
+    else chart.append(svg("text", {x: x(tick), y: 16, "text-anchor": "middle"}, num(tick)));
+  }
+  if (stats && Number.isFinite(stats.p10) && Number.isFinite(stats.p90)) {
+    chart.append(line(x(stats.p10), 13, x(stats.p90), 13, {stroke: "var(--range)", "stroke-width": 7, "stroke-linecap": "round"}));
+  }
+  if (stats && Number.isFinite(stats.mean)) {
+    chart.append(svg("circle", {cx: x(stats.mean), cy: 13, r: 5, fill: "var(--accent)", stroke: "var(--paper)", "stroke-width": 1.5}));
+  }
+  return chart;
+}
+function comparisons() {
+  const area = get("evaluations");
+  if (!data.evaluations.length) { area.replaceChildren(el("p", "평가 기록 없음", "small")); return; }
+  const axis = scoreAxis(data.evaluations.flatMap(({overall: s}) => [s.p10, s.p90, s.mean]));
+  const head = el("div", null, "plot-row plot-head");
+  head.append(el("span", "에이전트 / 평가 파일"), horizontalChart(axis), el("span", "평균 / P10~P90 (점)"));
+  area.replaceChildren(head);
+  const grouped = new Map();
+  for (const row of data.evaluations) {
+    if (!grouped.has(row.run)) grouped.set(row.run, []);
+    grouped.get(row.run).push(row);
+  }
+  for (const [run, rows] of grouped) {
+    if (run || grouped.size > 1) area.append(el("h3", run ? "학습 실행 · " + run : "독립 평가", "group-heading"));
+    for (const row of rows) area.append(comparisonRow(axis, row));
+  }
+}
+function comparisonRow(axis, row) {
+  const wrap = el("div", null, "plot-row");
+  const label = el("div", null, "plot-label");
+  label.append(el("strong", row.agent || "기본"), el("small", row.label));
+  const value = el("div", null, "plot-value");
+  value.append(el("strong", num(row.overall.mean)), el("small", num(row.overall.p10) + " ~ " + num(row.overall.p90)));
+  wrap.append(label, horizontalChart(axis, row.overall), value);
+  return wrap;
+}
+function table(id, headers, rows, empty) {
+  const area = get(id);
+  if (!rows.length) { area.replaceChildren(el("p", empty, "small")); return; }
+  const grid = el("table");
+  const tr = grid.createTHead().insertRow();
+  headers.forEach(label => { const th = el("th", label); th.scope = "col"; tr.append(th); });
+  const body = grid.createTBody();
+  for (const cells of rows) {
+    const row = body.insertRow();
+    cells.forEach(value => row.insertCell().textContent = value);
+  }
+  area.replaceChildren(grid);
+}
+function characters() {
+  const row = data.evaluations.find(result => result.label === get("evaluation").value);
+  table("characters", ["캐릭터", "평균", "표준편차", "250점 초과율", "300점 초과율", "판 수"],
+    (row?.by_character || []).map(s => [data.character_names[s.character] || s.character || "기본", num(s.mean), num(s.std), pct(s.gt250), pct(s.gt300), num(s.games)]),
+    "캐릭터별 평가 기록 없음");
+}
+function trainingChart(points, rates) {
+  const figure = el("figure"), caption = el("h3", rates ? "초과율 (%)" : "점수");
+  const legend = el("div", null, "legend");
+  const keys = rates ? [["stroke", "250점 초과"], ["dashes", "300점 초과"]] : [["stroke", "평균"], ["band", "P10~P90"]];
+  for (const [cls, title] of keys) {
+    const item = el("span"); item.append(el("i", null, cls), title); legend.append(item);
+  }
+  const chart = svg("svg", {class: "chart", height: 198, role: "img", "aria-label": caption.textContent + " 학습 곡선"});
+  figure.append(caption, legend, chart);
+  get("training").append(figure);
+  const width = figure.clientWidth, left = 42, right = width - 16, top = 17, bottom = 157;
+  const first = points[0].step, last = points.at(-1).step;
+  const x = step => first === last ? (left + right) / 2 : left + (step - first) / (last - first) * (right - left);
+  const axis = rates ? {low: 0, high: 1, ticks: [0, .5, 1]} : scoreAxis(points.flatMap(p => [p.mean, p.p10, p.p90]));
+  const y = v => bottom - (v - axis.low) / (axis.high - axis.low) * (bottom - top);
+  for (const tick of axis.ticks) {
+    chart.append(line(left, y(tick), right, y(tick), {class: tick === 0 ? "axis-line zero" : "axis-line"}),
+      svg("text", {x: left - 6, y: y(tick) + 4, "text-anchor": "end"}, rates ? pct(tick) : num(tick)));
+  }
+  for (const step of new Set([first, last])) chart.append(svg("text", {x: x(step), y: bottom + 18, "text-anchor": step === last && first !== last ? "end" : "start"}, num(step)));
+  chart.append(svg("text", {x: (left + right) / 2, y: 193, "text-anchor": "middle"}, "학습 스텝"));
+  const coords = (rows, key) => rows.map(p => x(p.step) + "," + y(p[key])).join(" ");
+  if (!rates) {
+    chart.append(svg("polygon", {points: coords(points, "p90") + " " + coords([...points].reverse(), "p10"), fill: "var(--range)", opacity: .45}));
+    if (points.length === 1) chart.append(line(x(first), y(points[0].p10), x(first), y(points[0].p90), {stroke: "var(--range)", "stroke-width": 5}));
+  }
+  for (const key of rates ? ["gt250", "gt300"] : ["mean"]) {
+    const color = key === "gt300" ? "var(--second)" : "var(--accent)";
+    chart.append(svg("polyline", {points: coords(points, key), fill: "none", stroke: color, "stroke-width": 2.5, "stroke-dasharray": key === "gt300" ? "5 4" : "none"}));
+    const p = points.at(-1);
+    chart.append(svg("circle", {cx: x(p.step), cy: y(p[key]), r: key === "gt300" ? 2.5 : 4, fill: color}));
+  }
+  const lastPoint = points.at(-1);
+  figure.append(el("figcaption", rates ? "마지막 스텝 초과율 " + pct(lastPoint.gt250) + " / " + pct(lastPoint.gt300) :
+    "마지막 스텝 평균 " + num(lastPoint.mean) + "점 · P10~P90 " + num(lastPoint.p10) + " ~ " + num(lastPoint.p90)));
+}
+function training() {
+  const points = data.runs.find(run => run.name === get("run").value)?.points || [];
+  get("training-empty").hidden = points.length > 0;
+  get("training").replaceChildren();
+  if (points.length) { trainingChart(points, false); trainingChart(points, true); }
+}
+function render() {
+  overview();
+  const logged = data.runs.filter(run => run.points.length);
+  get("run-label").hidden = !logged.length;
+  choices("run", logged, "name");
+  training();
+  comparisons();
+  get("eval-label").hidden = !data.evaluations.length;
+  choices("evaluation", data.evaluations, "label");
+  characters();
+  table("benches", ["벤치 파일", "결정/초", "판/초"], data.benchmarks.map(b => [b.label, num(b.decisions_per_second), num(b.games_per_second)]), "벤치 기록 없음");
+}
+get("run").onchange = training;
+get("evaluation").onchange = characters;
+window.addEventListener("resize", () => { if (data) training(); });
+let previous;
+async function refresh() {
+  try {
+    const response = await fetch("/api/summary");
+    if (!response.ok) throw Error();
+    const body = await response.text();
+    if (body !== previous) { data = JSON.parse(body); render(); previous = body; }
+    get("problems").textContent = data.warnings.join("\n");
+  } catch {
+    get("problems").textContent = "요약을 불러올 수 없습니다. 서버와 데이터 설정을 확인하세요.";
+  } finally { setTimeout(refresh, 10000); }
+}
+refresh();
+</script>
+</body>
+</html>
