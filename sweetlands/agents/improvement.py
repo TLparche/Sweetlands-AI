@@ -30,11 +30,11 @@ class TerminalSearch:
         self.stats = Counter()
 
     def select(self, game, policy):
-        if game.state.stack[-1].kind not in self.frames:
-            return (self.prior or policy).select_game_action(game)
         deadline = perf_counter() + self.seconds
         if hasattr(policy, "for_sample"):
             policy = policy.for_sample(None, deadline)
+        if game.state.stack[-1].kind not in self.frames:
+            return (self.prior or policy).select_game_action(game)
         if self.prior is None:
             active = policy.ranked_actions(game)[: self.candidates]
         else:
