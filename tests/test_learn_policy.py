@@ -50,10 +50,18 @@ def test_shape_mask_and_layout(bundle):
 
 
 def test_histogram_thresholds(bundle):
-    _, _, net = bundle
+    game, encode, net = bundle
     bins = torch.bucketize(torch.tensor([250.0, 251.0, 300.0, 301.0]), net.boundaries)
     assert bins[0] + 1 == bins[1]
     assert bins[2] + 1 == bins[3]
+    row = encode(game)
+    (actions,) = net.action_predictions([row])
+    assert np.array_equal(actions["actions"], row["actions"])
+    assert np.isclose(actions["policy"].sum(), 1)
+    assert np.allclose(actions["histogram"].sum(-1), 1)
+    assert np.allclose(actions["histogram"][:, bins[1] :].sum(-1), actions["gt250"])
+    assert np.all(actions["gt300"] <= actions["gt250"])
+    assert actions["score"].shape == actions["actions"].shape
 
 
 def test_one_ppo_update(bundle):

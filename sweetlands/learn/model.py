@@ -131,3 +131,27 @@ class Network(nn.Module):
             (p[: len(row["actions"])].copy(), float(v))
             for p, row, v in zip(policy, rows, values.cpu().tolist(), strict=True)
         ]
+
+    @torch.inference_mode()
+    def action_predictions(self, rows):
+        inputs = batch(rows, self.boundaries.device)
+        logits, _, hist, expected = self(inputs)
+        masses = hist.softmax(-1)
+        first, second = torch.bucketize(
+            self.boundaries.new_tensor([251, 301]), self.boundaries
+        ).tolist()
+        columns = {
+            "policy": logits.softmax(-1),
+            "score": expected * self.scale + self.center,
+            "histogram": masses,
+            "gt250": masses[..., first:].sum(-1),
+            "gt300": masses[..., second:].sum(-1),
+        }
+        arrays = {name: value.cpu().numpy() for name, value in columns.items()}
+        return [
+            {
+                "actions": row["actions"].copy(),
+                **{k: v[i, : len(row["actions"])].copy() for k, v in arrays.items()},
+            }
+            for i, row in enumerate(rows)
+        ]
