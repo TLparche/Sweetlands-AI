@@ -41,6 +41,16 @@ def build_table(source, expected_hash, root, policy):
                 LuaScriptState="",
                 XmlUI="",
             )
+    for obj in save["ObjectStates"]:
+        obj["Locked"] = True
+    for color, seat in data["table"]["seats"].items():
+        zones = {obj["GUID"]: obj for obj in save["ObjectStates"]}
+        for i, position in enumerate(seat["columns"], 1):
+            role = f"zone.{color.lower()}.tableau{i}"
+            zone = zones[data["table"]["roles"][role][0]]["Transform"]
+            depth = max(zone["scaleZ"], data["table"]["card_height"] * 2)
+            zone["posZ"] = position[2] - depth/2 + data["table"]["strip"]
+            zone["scaleZ"], zone["scaleY"] = depth, max(1, zone["scaleY"])
     existing = save.get("CustomUIAssets", [])
     names = [a["Name"].casefold() for a in [*existing, *assets]]
     if len(names) != len(set(names)):

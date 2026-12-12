@@ -16,31 +16,45 @@ def table_xml(data):
             visibility=color,
             rectAlignment="UpperRight",
             offsetXY="-12 -84",
-            width="430",
-            height="365",
+            width="390",
+            height="106",
             color="#13272CF4",
         )
         box = ET.SubElement(
             panel,
             "VerticalLayout",
-            spacing="4",
+            spacing="1",
             padding="9 9 8 8",
             childForceExpandHeight="false",
+            childControlHeight="true",
         )
         line(box, p, "phase", preferredHeight="32", fontStyle="Bold")
         line(box, p, "count", preferredHeight="25")
-        for n in range(1, PAGE_SIZE + 1):
-            strip = row(box, p, f"row{n}", preferredHeight="31")
-            line(strip, p, f"n{n}", preferredWidth="28")
-            icon(strip, p, f"icon{n}", initial)
-            button(
-                strip,
-                p,
-                f"pick{n}",
-                flexibleWidth="1",
-                onMouseEnter="SL_table_hover",
-                onMouseExit="SL_table_leave",
+        for section, prefix, control in (
+            ("choices", "", "pick"),
+            ("exchanges", "free_", "trade"),
+        ):
+            group = ET.SubElement(
+                box,
+                "VerticalLayout",
+                id=p + section,
+                active="false",
+                childForceExpandHeight="false",
+                childControlHeight="true",
+                spacing="1",
             )
+            for n in range(1, PAGE_SIZE + 1):
+                strip = row(group, p + prefix, f"row{n}", preferredHeight="31")
+                line(strip, p + prefix, f"n{n}", preferredWidth="28")
+                icon(strip, p + prefix, f"icon{n}", initial)
+                button(
+                    strip,
+                    p,
+                    f"{control}{n}",
+                    flexibleWidth="1",
+                    onMouseEnter="SL_table_hover",
+                    onMouseExit="SL_table_leave",
+                )
         line(
             box,
             p,
@@ -51,7 +65,9 @@ def table_xml(data):
         )
         bar = row(box, p, "nav", preferredHeight="30")
         for key, label in (
-            ("prev", "이전"),
+            ("all", "모든 선택지"),
+            ("free", "자유행동"),
+            ("prev", "‹"),
             ("next", "다음"),
             ("auto", "필수 자동"),
             ("undo", "되돌리기"),
