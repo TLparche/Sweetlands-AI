@@ -129,7 +129,7 @@ select { margin-left: 6px; max-width: min(100%, 370px); }
     <p id="problems" role="status"></p>
   </section>
   <section class="panel" aria-labelledby="training-title">
-    <div class="section-title"><h2 id="training-title">학습 곡선</h2><label id="run-label" hidden>학습 실행 <select id="run"></select></label></div>
+    <div class="section-title"><h2 id="training-title">학습 곡선</h2><span class="small" id="live"></span><label id="run-label" hidden>학습 실행 <select id="run"></select></label></div>
     <div id="training-empty" class="empty" hidden><svg width="27" height="28" viewBox="0 0 28 28" aria-hidden="true"><path d="M3 3v21h22M7 17l5-6 4 2 7-8" fill="none" stroke="currentColor" stroke-width="2" stroke-linejoin="round"/></svg><div><strong>학습 기록 없음</strong><p class="small"><code>MetricsWriter(run_dir).write(…)</code>로 <code>runs/&lt;run&gt;/metrics.jsonl</code>에 기록하세요.</p></div></div>
     <div id="training" class="figures"></div>
   </section>
@@ -176,6 +176,21 @@ get("theme").onclick = () => {
   localStorage.theme = document.documentElement.dataset.theme;
 };
 let data;
+const LIVE_MS = 180000;
+let runPinned = false;
+function lastTime(run) { return run.points.length ? Date.parse(run.points[run.points.length - 1].time) || 0 : 0; }
+function runList() {
+  const now = Date.now();
+  const logged = data.runs.filter(run => run.points.length).sort((a, b) => lastTime(b) - lastTime(a));
+  get("run-label").hidden = !logged.length;
+  const select = get("run");
+  const previous = select.value;
+  select.replaceChildren(...logged.map(run => new Option((now - lastTime(run) < LIVE_MS ? "● 학습 중 · " : "") + run.name, run.name)));
+  if (runPinned && logged.some(run => run.name === previous)) select.value = previous;
+  const live = logged.filter(run => now - lastTime(run) < LIVE_MS);
+  get("live").textContent = live.length ? "● 학습 중: " + live.map(run => run.name).join(", ") : "진행 중인 학습 없음";
+  return select.value !== previous;
+}
 function card(label, value, unit, note) {
   const box = el("dl", null, "card");
   const reading = el("dd", value, "value");
@@ -323,9 +338,7 @@ function training() {
 }
 function render() {
   overview();
-  const logged = data.runs.filter(run => run.points.length);
-  get("run-label").hidden = !logged.length;
-  choices("run", logged, "name");
+  runList();
   training();
   comparisons();
   get("eval-label").hidden = !data.evaluations.length;
@@ -333,7 +346,7 @@ function render() {
   characters();
   table("benches", ["벤치 파일", "결정/초", "판/초"], data.benchmarks.map(b => [b.label, num(b.decisions_per_second), num(b.games_per_second)]), "벤치 기록 없음");
 }
-get("run").onchange = training;
+get("run").onchange = () => { runPinned = true; training(); };
 get("evaluation").onchange = characters;
 window.addEventListener("resize", () => { if (data) training(); });
 let previous;
@@ -343,6 +356,7 @@ async function refresh() {
     if (!response.ok) throw Error();
     const body = await response.text();
     if (body !== previous) { data = JSON.parse(body); render(); previous = body; }
+    else if (runList()) training();
     get("problems").textContent = data.warnings.join("\n");
   } catch {
     get("problems").textContent = "요약을 불러올 수 없습니다. 서버와 데이터 설정을 확인하세요.";
