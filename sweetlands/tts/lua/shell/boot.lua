@@ -7,6 +7,7 @@ sl_require("shell.counters")
 local actions, hud
 if SL_DATA.events then
     actions = sl_require("shell.actions")
+    if SL_DATA.discard and SL_DATA.discard_face ~= "keep" then sl_require("shell.discard") end
     if SL_DATA.round_tools then sl_require("shell.round") end
     hud = sl_require("shell.hud")
     if SL_DATA.board then sl_require("shell.board_tools") end

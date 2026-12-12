@@ -140,22 +140,28 @@ local function draw(color, count)
     deck.deal(count, color)
 end
 
-local function apply(color, result, kind, note)
+local function apply(color, result, kind, note, origin)
     local ok, row = pcall(counters.apply_deltas, color, result.deltas, actions.round(), kind, note)
     if not ok then warn(color, "수동 처리 · 카운터 (" .. tostring(row) .. ")"); return end
     local queue = actions.queue(color)
+    if result.draws > 0 then
+        local dealt = pcall(draw, color, result.draws)
+        if not dealt then
+            local steps = result.draw_steps or {{effect={op="draw"}, remaining=result.draws}}
+            for _, step in ipairs(steps) do table.insert(result.pending, step) end
+            warn(color, "수동 드로우 · " .. result.draws)
+        end
+    end
     for _, item in ipairs(result.pending) do
         item.seq = row.seq
+        item.origin = origin or kind
         if SL.board_tools then SL.board_tools.prepare(color, item) end
         table.insert(queue.items, item)
     end
     for _, choice in ipairs(result.choices) do
         choice.seq = row.seq
+        choice.origin = origin or kind
         table.insert(queue.choices, choice)
-    end
-    if result.draws > 0 then
-        local dealt = pcall(draw, color, result.draws)
-        if not dealt then warn(color, "수동 드로우 · " .. result.draws) end
     end
     if #result.unsupported > 0 then warn(color, "수동 처리 · " .. table.concat(result.unsupported, ", ")) end
     local oldest = ledger.tail()[1].seq
@@ -177,10 +183,14 @@ function actions.execute(space_id, slot_id, color)
     local reward = effects.evaluate(sequence(space.rewards, slot.rewards), SL_DATA)
     for key, n in pairs(reward.deltas) do cost.deltas[key] = (cost.deltas[key] or 0) + n end
     cost.draws = cost.draws + reward.draws
-    for _, field in ipairs({"pending", "choices", "unsupported"}) do
+    local offset = #cost.pending + #cost.choices + #cost.draw_steps
+    for _, field in ipairs({"pending", "choices", "draw_steps", "unsupported"}) do
+        if field ~= "unsupported" then
+            for _, item in ipairs(reward[field]) do item.order = item.order + offset end
+        end
         for _, item in ipairs(reward[field]) do table.insert(cost[field], item) end
     end
-    local row = apply(color, cost, "action", space_id .. "." .. slot_id)
+    local row = apply(color, cost, "action", space_id .. "." .. slot_id, space_id)
     if not row then return end
     changed("action")
     local round = row.round
@@ -200,7 +210,7 @@ function actions.choose(color, index)
     local result = effects.evaluate(option, SL_DATA)
     actions.warnings[color] = ""
     if not affordable(color, result.deltas) then return end
-    local row = apply(color, result, "choice", option.op)
+    local row = apply(color, result, "choice", option.op, choice.origin)
     if not row then return end
     receipts[tostring(row.seq)] = util.copy(choice)
     table.remove(choice.options, index)

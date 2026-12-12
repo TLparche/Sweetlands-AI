@@ -245,6 +245,7 @@ def build(
     hooks: list,
     save_name: str,
     build_info: dict,
+    ui_assets: list | None = None,
 ):
     source_hash = sha256(source)
     if source_hash != expected_sha256:
@@ -257,6 +258,16 @@ def build(
         "xml_sha256": script_sha256(xml_appendix) if xml_appendix is not None else None,
         "hooks_sha256": canonical_hash(hooks),
     }
+    if ui_assets:
+        assets = save.setdefault("CustomUIAssets", [])
+        names = {asset["Name"].casefold() for asset in assets}
+        for asset in ui_assets:
+            key = asset["Name"].casefold()
+            if key in names:
+                raise ValueError("duplicate UI asset name")
+            assets.append(asset)
+            names.add(key)
+        hashes["ui_assets_sha256"] = canonical_hash(ui_assets)
     tool = {"version": version("sweetlands"), **build_info}
     build_id = canonical_hash({**hashes, "tool": tool})[:12]
     if build_info.get("builtin_hello"):

@@ -25,6 +25,11 @@ local function delta(out, id, amount)
     out.deltas[id] = (out.deltas[id] or 0) + amount
 end
 
+local function enqueue(out, list, entry)
+    entry.order = #out.pending + #out.choices + #out.draw_steps + 1
+    table.insert(list, entry)
+end
+
 local function visit(e, ctx, out)
     local op = e.op
     if op == "seq" then
@@ -37,7 +42,7 @@ local function visit(e, ctx, out)
             return
         end
     elseif op == "choice" then
-        table.insert(out.choices, {options=util.copy(e.options), pick=e.pick})
+        enqueue(out, out.choices, {options=util.copy(e.options), pick=e.pick})
         return
     elseif op == "gain" or op == "pay" or op == "gain_income" then
         local changes = {}
@@ -63,16 +68,17 @@ local function visit(e, ctx, out)
             if e.up_to and n > 0 then
                 local options = {}
                 for amount = 0, n do table.insert(options, {op="draw", n=amount}) end
-                table.insert(out.choices, {options=options, pick=1})
+                enqueue(out, out.choices, {options=options, pick=1})
             else
                 out.draws = out.draws + n
+                if n > 0 then enqueue(out, out.draw_steps, {effect={op=op}, remaining=n}) end
             end
             return
         end
     elseif counts[op] or op == "take_disc" then
         local n = op == "take_disc" and 1 or quantity(e[counts[op]], ctx)
         if n then
-            if n > 0 then table.insert(out.pending, {effect=util.copy(e), remaining=n}) end
+            if n > 0 then enqueue(out, out.pending, {effect=util.copy(e), remaining=n}) end
             return
         end
     elseif op == "discard" and ctx.original_cost then
@@ -82,7 +88,7 @@ local function visit(e, ctx, out)
 end
 
 function effects.evaluate(effect, context)
-    local result = {deltas={}, draws=0, pending={}, choices={}, unsupported={}}
+    local result = {deltas={}, draws=0, draw_steps={}, pending={}, choices={}, unsupported={}}
     visit(effect, context or {}, result)
     return result
 end

@@ -11,6 +11,7 @@ from sweetlands.ruleset.stage import StaleStage
 
 from .build import HELLO, build
 from .bundle import build_bundle
+from .hud_assets import bind_hud
 from .save import dump_save, iter_objects, load_save, script_sha256, sha256
 from .sldata import build_sldata, generate_hooks, hook_specs, hud_xml
 from .sldata_board import generate_board_map
@@ -25,7 +26,7 @@ def input_locations(args, out):
     locations = {}
     if args.hello:
         locations["mode"] = "hello"
-    for key in ("bundle", "xml", "hooks"):
+    for key in ("bundle", "xml", "hooks", "hud"):
         value = getattr(args, key)
         if value is not None:
             path = value.resolve()
@@ -35,14 +36,18 @@ def input_locations(args, out):
                 locations[key] = str(path)
     if args.name != "SL-Auto":
         locations["name"] = args.name
+    if args.discard_face is not None:
+        locations["discard_face"] = args.discard_face
     return locations
 
 
-def read_inputs(out, locations):
+def read_inputs(out, locations, source=None):
     if not isinstance(locations, dict) or not locations.keys() <= {
         "bundle",
         "xml",
         "hooks",
+        "hud",
+        "discard_face",
         "name",
         "mode",
     }:
@@ -54,7 +59,7 @@ def read_inputs(out, locations):
     files = {
         key: out / value
         for key, value in locations.items()
-        if key not in {"name", "mode"}
+        if key not in {"name", "mode", "discard_face"}
     }
     if "hooks" not in files:
         default = paths.private_dir() / "tts" / "hooks.json"
@@ -65,6 +70,25 @@ def read_inputs(out, locations):
     hello = locations.get("mode") == "hello"
     if not hello and ("bundle" not in files or "xml" not in files):
         data = build_sldata(paths.private_dir())
+    hooks = json.loads(files["hooks"].read_bytes()) if "hooks" in files else []
+    assets = []
+    if data is not None and "hud" not in files:
+        folder = files["hooks"].parent if "hooks" in files else paths.private_dir() / "tts"
+        default = folder / "hud.json"
+        if default.is_file():
+            files["hud"] = default
+    if "hud" in files:
+        if data is None:
+            raise ValueError("HUD profile requires built-in automation or XML")
+        profile = json.loads(files["hud"].read_bytes())
+        if source is None:
+            source = paths.private_path("source_save").read_bytes()
+        assets = bind_hud(profile, load_save(source), data, hooks)
+    face = locations.get("discard_face", "down")
+    if face not in {"down", "up", "keep"}:
+        raise ValueError("invalid discard face")
+    if data is not None:
+        data["discard_face"] = face
     if "bundle" in files:
         bundle = files["bundle"].read_bytes().decode("utf-8")
     elif hello:
@@ -75,7 +99,6 @@ def read_inputs(out, locations):
             data, {"build_id": "@BUILD_ID@", "ruleset_hash": data["ruleset_hash"]}
         )
         tool["builtin_automation"] = True
-    hooks = json.loads(files["hooks"].read_bytes()) if "hooks" in files else []
     if tool.get("builtin_automation") and "hooks" in locations:
         check_income_hooks(data, hooks)
     if tool.get("builtin_automation") and "hooks" not in locations:
@@ -97,6 +120,7 @@ def read_inputs(out, locations):
         "hooks": hooks,
         "save_name": locations.get("name", "SL-Auto"),
         "build_info": tool,
+        "ui_assets": assets,
     }
     return inputs, files.values()
 
@@ -199,7 +223,7 @@ def run(args):
     out = (args.out or paths.private_path("tts_saves_out")).resolve()
     if args.command == "build":
         locations = input_locations(args, out)
-        inputs, files = read_inputs(out, locations)
+        inputs, files = read_inputs(out, locations, source)
         output, manifest = build(source, **inputs)
         if locations:
             manifest["inputs"] = locations
@@ -216,7 +240,7 @@ def run(args):
         from .verify import verify
 
         manifest = load_save((out / MANIFEST).read_bytes())
-        inputs, _ = read_inputs(out, manifest.get("inputs", {}))
+        inputs, _ = read_inputs(out, manifest.get("inputs", {}), source)
         verify(source, (out / SAVE).read_bytes(), manifest, **inputs)
     print(
         f"{args.command} OK  build_id={manifest['build_id']}  modified={len(manifest['modified'])}"
@@ -230,9 +254,13 @@ def main(argv=None):
     modes = builder.add_mutually_exclusive_group()
     modes.add_argument("--bundle", type=Path)
     modes.add_argument("--hello", action="store_true")
-    for option in ("xml", "hooks", "out"):
+    for option in ("xml", "hooks", "hud", "out"):
         builder.add_argument("--" + option, type=Path)
     builder.add_argument("--name", default="SL-Auto")
+    builder.add_argument(
+        "--discard-face", choices=("down", "up", "keep"),
+        help="orientation after discarding (default: down)",
+    )
     commands.add_parser("verify").add_argument("--out", type=Path)
     commands.add_parser("board-map")
     commands.add_parser("hooks").add_subparsers(

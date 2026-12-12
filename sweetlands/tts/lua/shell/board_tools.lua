@@ -15,12 +15,7 @@ function tools.restore(saved)
     passing.restore(saved.passing or {})
 end
 
-function tools.item(prefix, i, item, set, label)
-    local selected, _, variant = placement.selection(item)
-    if selected then
-        set(prefix .. "item" .. i,"text",(variant or label(selected)) .. " ↻ " .. item.remaining)
-    end
-end
+tools.selection = placement.selection
 
 function tools.click(color, command, item)
     if command == "pass" or command == "confirm" then passing.click(color, command == "confirm")

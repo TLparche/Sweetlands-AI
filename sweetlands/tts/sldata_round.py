@@ -1,10 +1,9 @@
-from xml.etree import ElementTree as ET
-
 from pydantic import TypeAdapter
 
 from sweetlands.extract.inventory import read_json
 
 from .build import Hook
+from .hud_layout import button, line, row
 from .save import iter_objects
 
 
@@ -191,60 +190,19 @@ def round_data(root, rules, roles):
     }
 
 
-def round_xml(box, prefix, data):
+def round_xml(toolbar, box, prefix, data):
     if "round_tools" not in data:
         return
-    box.set("childForceExpandWidth", "true")
-    row = ET.SubElement(box, "HorizontalLayout", preferredHeight="26")
-    for key, title in (
-        ("income", "수입 단계"),
-        ("sources", "능력 선택"),
-        ("solo", "1인 모드"),
-    ):
-        ET.SubElement(
-            row,
-            "Button",
-            id=prefix + key,
-            onClick="SL_hud_click",
-            text=title,
-            fontSize="15",
-        )
-    ET.SubElement(
-        box,
-        "Text",
-        id=prefix + "roundinfo",
-        preferredHeight="64",
-        fontSize="14",
-        alignment="MiddleLeft",
-    )
-    controls = ET.SubElement(
-        box,
-        "HorizontalLayout",
-        id=prefix + "sourcebar",
-        preferredHeight="26",
-        active="false",
-    )
+    for key, title in (("round", "수입 단계"), ("sources", "능력 선택"), ("mode", "1인 모드")):
+        button(toolbar, prefix, key, title, flexibleWidth="1")
+    line(box, prefix, "roundinfo", active="false")
+    button(box, prefix, "income", active="false")
+    line(box, prefix, "sourceinfo", active="false")
+    controls = row(box, prefix, "sourcebar", active="false")
     for key, title in (("browse", "다음 능력"), ("select", "적용 전환")):
-        ET.SubElement(
-            controls,
-            "Button",
-            id=prefix + key,
-            text=title,
-            onClick="SL_hud_click",
-            fontSize="14",
-        )
-    row = ET.SubElement(
-        box, "HorizontalLayout", id=prefix + "solobar", preferredHeight="26"
-    )
+        button(controls, prefix, key, title, flexibleWidth="1")
+    button(box, prefix, "solo", active="false")
+    decks = row(box, prefix, "solobar", active="false")
     for i, _ in enumerate(data["round_tools"]["decks"], 1):
-        ET.SubElement(
-            row, "Button", id=prefix + f"deck{i}", onClick="SL_hud_click", fontSize="14"
-        )
-    ET.SubElement(
-        box,
-        "Text",
-        id=prefix + "soloinfo",
-        preferredHeight="54",
-        fontSize="14",
-        alignment="MiddleLeft",
-    )
+        button(decks, prefix, f"deck{i}", flexibleWidth="1")
+    line(box, prefix, "soloinfo", active="false")

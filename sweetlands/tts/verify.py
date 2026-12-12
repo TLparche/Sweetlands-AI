@@ -9,7 +9,10 @@ def check_structure(before, after, appendable, path=""):
         if not isinstance(after, str):
             raise ValueError("invalid SaveName")
     elif path in appendable:
-        if not isinstance(after, str) or not after.startswith(before):
+        if path == "/CustomUIAssets":
+            if not isinstance(after, list) or after[: len(before)] != before:
+                raise ValueError(f"original assets changed at {path}")
+        elif not isinstance(after, str) or not after.startswith(before):
             raise ValueError(f"original prefix changed at {path}")
     elif type(before) is not type(after):
         raise ValueError(f"type changed at {path}")
@@ -20,7 +23,8 @@ def check_structure(before, after, appendable, path=""):
                 raise ValueError(f"missing field at {child}")
             if key not in before and child not in appendable and child != "/SaveName":
                 raise ValueError(f"unexpected field at {child}")
-            check_structure(before.get(key, ""), after[key], appendable, child)
+            default = [] if child == "/CustomUIAssets" else ""
+            check_structure(before.get(key, default), after[key], appendable, child)
     elif isinstance(before, list):
         if len(before) != len(after):
             raise ValueError(f"array length changed at {path}")
@@ -88,6 +92,8 @@ def verify(source: bytes, output: bytes, manifest: dict, **inputs):
     if manifest.get("modified") != expected["modified"]:
         raise ValueError("manifest object list differs from hook matches")
     appendable = {"/LuaScript"}
+    if inputs.get("ui_assets"):
+        appendable.add("/CustomUIAssets")
     if inputs["xml_appendix"] is not None:
         appendable.add("/XmlUI")
     appendable.update(item["path"] + "/LuaScript" for item in expected["modified"])
