@@ -10,11 +10,8 @@ from sweetlands.extract.geometry import DIRECTIONS
 from sweetlands.paths import private_dir
 
 
-class SoloSpec(GameSpec):
-    def __init__(self, ruleset, geometry=None):
-        self._compile(for_players(ruleset, 1), geometry)
-
-    def _compile(self, ruleset, geometry, extra_actions=()):
+class BoardSpec(GameSpec):
+    def __init__(self, ruleset, geometry=None, extra_actions=()):
         side = ruleset.maps[0].sides[0]
         settings = ruleset.rounds.solo
         if settings is None:
@@ -199,7 +196,19 @@ class SoloSpec(GameSpec):
         ]
 
 
+class SoloSpec(BoardSpec):
+    def __init__(self, ruleset, geometry=None):
+        super().__init__(for_players(ruleset, 1), geometry)
+
+
 class SoloState(State):
+    def board_for(self, player):
+        return self
+
+    @property
+    def personal(self):
+        return self
+
     extra = (
         "flipped",
         "eligible",

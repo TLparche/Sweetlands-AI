@@ -9,6 +9,7 @@ from sweetlands.ruleset.dsl import Choice, Model
 
 from .components import for_players
 
+
 @dataclass(frozen=True, slots=True)
 class Topology:
     cells: tuple[tuple[str, int, int], ...]
