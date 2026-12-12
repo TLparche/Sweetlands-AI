@@ -12,12 +12,12 @@ from .harness import evaluate, format_table
 from .multi import evaluate_multi
 
 
-def _plan_agent(cls, profile, selection, extra, checkpoint, game_seed):
+def _search_agent(cls, options, checkpoint, game_seed):
     if checkpoint:
         from sweetlands.learn.checkpoint import CheckpointAgent
 
-        extra = {**extra, "prior": CheckpointAgent(0, path=checkpoint)}
-    return cls(0, profile, selection=selection, **extra)
+        options = {**options, "prior": CheckpointAgent(0, path=checkpoint)}
+    return cls(0, **options)
 
 
 def main(argv=None):
@@ -42,6 +42,7 @@ def main(argv=None):
             "portfolio",
             "improved",
             "policy",
+            "policy-rollout",
             "search",
         ),
         default="random",
@@ -74,7 +75,7 @@ def main(argv=None):
             parser.error("the selected agent requires a solo game")
         args.ruleset = args.ruleset or effective_dir(private_dir())
         args.factory = args.factory or "sweetlands.engine.solo:build_factory"
-    if args.agent in ("policy", "search"):
+    if args.agent in ("policy", "search", "policy-rollout"):
         if args.players > 1:
             parser.error("checkpoint agents support solo evaluation only")
         if not args.checkpoint:
@@ -114,7 +115,7 @@ def main(argv=None):
             if args.characters or args.allow_duplicate_characters:
                 raise ValueError("seat configuration requires multiplayer evaluation")
             digest, factories = character_factories(args.ruleset, args.factory)
-            if args.agent in ("policy", "search"):
+            if args.agent in ("policy", "search", "policy-rollout"):
                 import torch
 
                 info = torch.load(
@@ -124,6 +125,15 @@ def main(argv=None):
                     factories = {
                         ch: factories[ch] for ch in info["plan_hints"]["fixed"]
                     }
+                if args.agent == "policy-rollout":
+                    from sweetlands.learn.checkpoint import CheckpointRolloutAgent
+
+                    options["make_agent"] = partial(
+                        _search_agent,
+                        CheckpointRolloutAgent,
+                        {"path": args.checkpoint, "seconds": args.decision_seconds},
+                        None,
+                    )
             if configured:
                 from sweetlands.agents.improvement import ImprovedAgent
                 from sweetlands.agents.portfolio import PortfolioAgent
@@ -149,11 +159,9 @@ def main(argv=None):
                         else {}
                     )
                     options["make_agent"] = partial(
-                        _plan_agent,
+                        _search_agent,
                         cls,
-                        profile,
-                        args.plan_selection,
-                        extra,
+                        {"config": profile, "selection": args.plan_selection, **extra},
                         args.checkpoint if args.agent == "improved" else None,
                     )
             result = evaluate(
@@ -163,7 +171,7 @@ def main(argv=None):
                 result["strategy_sha256"] = hashlib.sha256(raw).hexdigest()
             if args.agent in ("portfolio", "improved"):
                 result["plan_selection"] = args.plan_selection
-            if args.agent == "improved":
+            if args.agent in ("improved", "policy-rollout"):
                 result["decision_seconds"] = args.decision_seconds
     except ValueError as exc:
         parser.error(str(exc))

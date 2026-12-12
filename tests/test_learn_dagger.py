@@ -1,11 +1,11 @@
 import numpy as np
 import torch
-from test_agents_portfolio import config
+from test_agents_portfolio import config, turn
 from test_engine_solo_rules import synthetic
 
 from sweetlands.agents.portfolio import PortfolioAgent
 from sweetlands.engine.solo import SoloGame, SoloSpec
-from sweetlands.learn.checkpoint import restore, save
+from sweetlands.learn.checkpoint import CheckpointRolloutAgent, restore, save
 from sweetlands.learn.dagger import collect, fit
 from sweetlands.learn.features import structure
 from sweetlands.learn.model import Network
@@ -59,3 +59,9 @@ def test_student_moves_teacher_labels_and_checkpoint(tmp_path):
     assert np.allclose(
         other.predict([enc(game)])[0][0], model.predict([encode(game)])[0][0]
     )
+    root = turn()
+    before = root.state_hash()
+    search = CheckpointRolloutAgent(3, path=path, seconds=0.2)
+    assert search.select_game_action(root) in root.legal_actions()
+    assert search.stats["roots"] == 1
+    assert root.state_hash() == before

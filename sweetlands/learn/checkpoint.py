@@ -111,3 +111,15 @@ class CheckpointAgent:
                 potential=float(game.scores()[0]) if info.get("shaping") else None,
             )
         return int(row["actions"][i])
+
+
+class CheckpointRolloutAgent:
+    def __init__(self, seed, *, path, seconds=1.0, candidates=3):
+        from sweetlands.agents.improvement import TerminalSearch
+
+        self.policy = CheckpointAgent(seed, path=path)
+        self.search = TerminalSearch(seed, seconds=seconds, candidates=candidates)
+        self.stats = self.search.stats
+
+    def select_game_action(self, game):
+        return self.search.select(game, self.policy)
