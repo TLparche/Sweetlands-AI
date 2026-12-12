@@ -35,7 +35,11 @@ def _episode(job, factories, make_agent):
         if game.current_actor == CHANCE:
             game.sample_chance()
         else:
-            game.apply(policy.select_action(state))
+            if hasattr(policy, "select_game_action"):
+                action = policy.select_game_action(game)
+            else:
+                action = policy.select_action(state)
+            game.apply(action)
             decisions += 1
     return {
         "character": character,
@@ -65,6 +69,12 @@ def evaluate(
         raise ValueError("expected characters and nonnegative seeds")
     if rollouts < 1:
         raise ValueError("rollouts per action must be positive")
+    if make_agent is None and agent in ("policy", "search"):
+        from sweetlands.learn.checkpoint import CheckpointAgent
+
+        if not checkpoint:
+            raise ValueError("checkpoint agents require --checkpoint")
+        make_agent = partial(CheckpointAgent, path=checkpoint, search=agent == "search")
     if make_agent is None:
         make_agent = {
             "random": RandomAgent,

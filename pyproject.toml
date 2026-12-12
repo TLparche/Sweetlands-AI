@@ -18,10 +18,12 @@ sl-extract = "sweetlands.extract.cli:main"
 sl-data = "sweetlands.ruleset.cli:main"
 sl-review = "sweetlands.review.cli:main"
 sl-eval = "sweetlands.eval.cli:main"
+sl-train = "sweetlands.learn.train:main"
 sl-dash = "sweetlands.dash.server:main"
 sl-fuzz = "sweetlands.eval.fuzz:main"
 
 [dependency-groups]
+learn = ["torch==2.14.0"]
 dev = [
     "hypothesis>=6.173.0",
     "lupa>=2.8",
@@ -36,6 +38,26 @@ build-backend = "uv_build"
 [tool.uv.build-backend]
 module-root = ""
 
+[tool.uv]
+default-groups = ["dev", "learn"]
+
+[tool.uv.sources]
+torch = [
+    { index = "torch-cu126", marker = "sys_platform == 'win32' and platform_machine == 'AMD64'" },
+    { index = "torch-cpu", marker = "sys_platform == 'linux' and platform_machine == 'x86_64'" },
+]
+
+[[tool.uv.index]]
+name = "torch-cu126"
+url = "https://download.pytorch.org/whl/cu126"
+explicit = true
+
+[[tool.uv.index]]
+name = "torch-cpu"
+url = "https://download.pytorch.org/whl/cpu"
+explicit = true
+
 [tool.pytest.ini_options]
-markers = ["private: requires local private data"]
+markers = ["private: requires local private data", "gpu: requires a CUDA device"]
+addopts = "-m 'not gpu'"
 testpaths = ["tests"]
