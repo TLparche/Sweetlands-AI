@@ -25,6 +25,7 @@ class Episode:
     latency: list = field(default_factory=list)
     stats: Counter = field(default_factory=Counter)
     score: float = 0
+    potentials: list = field(default_factory=list)
 
 
 def play(spec, encode, infer, mode, character, seed, policy_seed, config):
@@ -40,6 +41,8 @@ def play(spec, encode, infer, mode, character, seed, policy_seed, config):
         row = encode(game)
         actions = row["actions"]
         target = None
+        if config.get("shaping"):
+            ep.potentials.append(float(game.scores()[0]))
         if greedy:
             action = greedy.select_action(game)
             i = int(np.searchsorted(actions, action))
@@ -61,6 +64,7 @@ def play(spec, encode, infer, mode, character, seed, policy_seed, config):
                     config["scale"],
                     config["simulations"],
                     config["candidates"],
+                    potential=ep.potentials[-1] if ep.potentials else None,
                 )
             else:
                 i = int(rng.choice(len(actions), p=softmax(prior)))

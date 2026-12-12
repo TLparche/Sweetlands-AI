@@ -3,7 +3,7 @@ from time import perf_counter
 
 import numpy as np
 
-from sweetlands.engine import CHANCE
+from sweetlands.agents.simulation import public_clone, transition
 
 SEARCH_FRAMES = {"TURN", "BUILD", "PLACE_ROAD", "PLACE_TERRAIN", "DRAW_PICK"}
 SEARCH_CHOICES = {"from_hand", "search", "tech", "support", "mixed"}
@@ -54,31 +54,6 @@ class Node:
         )
 
 
-def public_clone(game):
-    child = game.clone()
-    if hasattr(child.state, "deck_top"):
-        child.state.deck_top.fill(-1)
-    return child
-
-
-def transition(game, action, rng, stats):
-    game.apply(int(action))
-    stats["search_transitions"] += 1
-    outcomes = []
-    while game.current_actor == CHANCE:
-        choices, probabilities = zip(*game.chance_outcomes(), strict=True)
-        outcome = int(rng.choice(choices, p=probabilities))
-        frame = game.state.stack[-1]
-        hidden = frame.kind == "PROCEDURE_CHANCE" and frame.params[0] == "shuffle"
-        game.apply_chance(outcome)
-        stats["search_transitions"] += 1
-        if hidden:
-            game.state.deck_top.fill(-1)
-        else:
-            outcomes.append(outcome)
-    return tuple(outcomes)
-
-
 def backup(path, value):
     for node, i in path:
         node.visits[i] += 1
@@ -99,10 +74,14 @@ def gumbel_search(
     candidates=8,
     max_depth=8,
     deadline=None,
+    potential=None,
 ):
     if simulations < 2 or candidates < 2 or max_depth < 1:
         raise ValueError("invalid search budget")
-    root = Node(row["actions"], *prediction)
+    root_prior, root_value = prediction
+    if potential is not None:
+        root_value += (potential - center) / scale
+    root = Node(row["actions"], root_prior, root_value)
     noise = rng.gumbel(size=len(root.actions))
     k = min(candidates, len(root.actions))
     while k > 2 and k * int(np.ceil(np.log2(k))) > simulations:
@@ -130,7 +109,12 @@ def gumbel_search(
                     key = (i, outcome)
                     existing = node.children.get(key)
                     if existing is None:
-                        pending.append((node, key, path, encode(child)))
+                        offset = (
+                            (float(child.scores()[0]) - center) / scale
+                            if potential is not None
+                            else 0.0
+                        )
+                        pending.append((node, key, path, offset, encode(child)))
                         break
                     if depth + 1 == max_depth:
                         backup(path, existing.value)
@@ -140,11 +124,12 @@ def gumbel_search(
                 rows = [item[-1] for item in pending]
                 predictions = infer(rows)
                 stats["leaves"] += len(rows)
-                for (parent, key, path, leaf), pred in zip(
+                for (parent, key, path, offset, leaf), pred in zip(
                     pending, predictions, strict=True
                 ):
-                    parent.children[key] = Node(leaf["actions"], *pred)
-                    backup(path, pred[1])
+                    value = pred[1] + offset
+                    parent.children[key] = Node(leaf["actions"], pred[0], value)
+                    backup(path, value)
             remaining -= len(active)
         rank = root.improved_logits() + noise
         active = active[

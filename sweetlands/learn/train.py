@@ -13,7 +13,7 @@ from sweetlands.dash.metrics import MetricsWriter
 from sweetlands.engine.solo import SoloGame, SoloSpec
 from sweetlands.eval.common import save_json
 from sweetlands.paths import private_dir
-from sweetlands.ruleset import load_ruleset
+from sweetlands.ruleset import load_ruleset, ruleset_hash
 from sweetlands.ruleset.stage import effective_dir
 
 from .features import Encoder, structure
@@ -25,7 +25,9 @@ def main(argv=None):
     parser = argparse.ArgumentParser(description="Train a solo policy")
     parser.add_argument("algorithm", choices=("ppo", "exit"))
     parser.add_argument("--run", required=True)
-    parser.add_argument("--hours", type=float, required=True)
+    budget = parser.add_mutually_exclusive_group(required=True)
+    budget.add_argument("--hours", type=float)
+    budget.add_argument("--initial-only", action="store_true")
     parser.add_argument("--workers", type=int, default=4)
     parser.add_argument("--games-per-worker", type=int, default=2)
     parser.add_argument("--demo-games", type=int, default=24)
@@ -33,14 +35,18 @@ def main(argv=None):
     parser.add_argument("--initial", type=Path)
     parser.add_argument("--ruleset", type=Path)
     parser.add_argument("--characters", nargs="+")
+    parser.add_argument("--shaping", action="store_true")
     parser.add_argument("--device", default="cuda", choices=("cuda", "cpu"))
     parser.add_argument("--simulations", type=int, default=32)
     parser.add_argument("--candidates", type=int, default=8)
     args = parser.parse_args(argv)
     if (
         min(args.workers, args.games_per_worker, args.demo_games) < 1
-        or args.hours <= 0
-        or not math.isfinite(args.hours)
+        or (
+            args.hours is not None
+            and (args.hours <= 0 or not math.isfinite(args.hours))
+        )
+        or (args.initial_only and args.initial)
         or args.seed < 0
         or min(args.simulations, args.candidates) < 2
     ):
@@ -68,7 +74,9 @@ def train(args):
         if saved_rules.is_dir():
             directory = saved_rules
     directory = directory or effective_dir(root)
-    spec = SoloSpec(load_ruleset(directory))
+    rules = load_ruleset(directory)
+    stage_hash = ruleset_hash(rules)
+    spec = SoloSpec(rules)
     game = SoloGame(spec, 0)
     chars = args.characters or sorted(spec.index["characters"])
     if len(set(chars)) != len(chars) or set(chars) - spec.index["characters"].keys():
@@ -83,13 +91,17 @@ def train(args):
     frozen.mkdir()
     for section in directory.glob("*.json"):
         shutil.copyfile(section, frozen / section.name)
-    if SoloSpec(load_ruleset(frozen)).signature != spec.signature:
+    if ruleset_hash(load_ruleset(frozen)) != stage_hash:
         raise ValueError("rules changed during run initialization")
     writer = MetricsWriter(run)
     commit = subprocess.check_output(
         ["git", "rev-parse", "HEAD"], cwd=Path(__file__).resolve().parent, text=True
     ).strip()
-    config = {"simulations": args.simulations, "candidates": args.candidates}
+    config = {
+        "simulations": args.simulations,
+        "candidates": args.candidates,
+        "shaping": args.shaping,
+    }
     train_offset = args.demo_games
     phase_seed = np.random.SeedSequence(args.seed).generate_state(2)
 
@@ -116,6 +128,8 @@ def train(args):
                 raise ValueError("initial checkpoint or seed panel differs")
             if args.demo_games != info["demo_games"] or chars != info["characters"]:
                 raise ValueError("initial demonstration budget or characters differ")
+            if bool(info.get("shaping")) != args.shaping:
+                raise ValueError("initial and training value targets differ")
             info = dict(info)
         else:
             demos, _ = workers.collect(jobs("imitate", 0, args.demo_games))
@@ -144,6 +158,7 @@ def train(args):
                 demo_decisions=sum(len(ep.rows) for ep in demos),
                 init_loss=init_loss,
                 ruleset_hash=spec.ruleset_hash,
+                stage_hash=stage_hash,
                 signature=spec.signature,
                 commit=commit,
                 seed_panel=view["sealed_sha256"],
@@ -151,6 +166,9 @@ def train(args):
                 **config,
             )
             save(run / "initial.pt", model, info)
+            if args.initial_only:
+                save_json(run / "initial.json", info)
+                return
             del demos
         config.update(center=model.center, scale=model.scale)
         info.update(
