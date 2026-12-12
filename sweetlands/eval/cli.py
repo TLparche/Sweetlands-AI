@@ -20,6 +20,14 @@ def _search_agent(cls, options, checkpoint, game_seed):
     return cls(0, **options)
 
 
+def _round_agent(profile, improved, seconds, seed):
+    from sweetlands.agents.improvement import ImprovedAgent
+    from sweetlands.agents.rounds import RoundPlanner
+
+    planner = RoundPlanner(seed, profile, seconds=None if improved else seconds)
+    return ImprovedAgent(seed, base=planner, seconds=seconds) if improved else planner
+
+
 def main(argv=None):
     parser = argparse.ArgumentParser(description="Evaluate game policies")
     parser.add_argument("--ruleset", type=Path)
@@ -41,6 +49,8 @@ def main(argv=None):
             "strategy",
             "portfolio",
             "improved",
+            "round",
+            "round-improved",
             "policy",
             "policy-rollout",
             "search",
@@ -70,7 +80,8 @@ def main(argv=None):
     )
     parser.add_argument("--output", type=Path, required=True)
     args = parser.parse_args(argv)
-    configured = args.agent in ("strategy", "portfolio", "improved")
+    round_agent = args.agent in ("round", "round-improved")
+    configured = args.agent in ("strategy", "portfolio", "improved") or round_agent
     if configured != bool(args.strategy_config):
         parser.error("strategy policies require --strategy-config")
     if args.agent == "lookahead" or configured:
@@ -152,7 +163,14 @@ def main(argv=None):
                 if not characters or set(characters) - factories.keys():
                     raise ValueError("unknown or empty teacher character set")
                 factories = {ch: factories[ch] for ch in characters}
-                if args.agent == "strategy":
+                if round_agent:
+                    options["make_agent"] = partial(
+                        _round_agent,
+                        profile,
+                        args.agent == "round-improved",
+                        args.decision_seconds,
+                    )
+                elif args.agent == "strategy":
                     options["make_agent"] = partial(StrategyAgent, config=profile)
                 else:
                     cls = ImprovedAgent if args.agent == "improved" else PortfolioAgent
@@ -179,7 +197,7 @@ def main(argv=None):
                 result["strategy_sha256"] = hashlib.sha256(raw).hexdigest()
             if args.agent in ("portfolio", "improved"):
                 result["plan_selection"] = args.plan_selection
-            if args.agent in ("improved", "policy-rollout"):
+            if round_agent or args.agent in ("improved", "policy-rollout"):
                 result["decision_seconds"] = args.decision_seconds
     except ValueError as exc:
         parser.error(str(exc))
