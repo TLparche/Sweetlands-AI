@@ -53,7 +53,7 @@ def settings():
     }
 
 
-def test_search_reaches_next_round_and_cannot_read_real_draw_order(monkeypatch):
+def test_search_stops_after_cleanup_and_cannot_read_real_draw_order(monkeypatch):
     game = turn()
     hidden = game.clone()
     hidden.state.rng.random(8)
@@ -66,19 +66,37 @@ def test_search_reaches_next_round_and_cannot_read_real_draw_order(monkeypatch):
         original = policy.round_value
 
         def observe(child, round_number, observed=observed, original=original):
-            observed.append(
-                (round_number, child.state.round, child.state.stack[-1].kind)
-            )
+            observed.append((round_number, child.state.round, child.state.phase))
             return original(child, round_number)
 
         monkeypatch.setattr(policy, "round_value", observe)
         ranked = planner.ranked_actions(state)
-        assert observed and set(observed) == {(1, 2, "TURN")}
+        assert observed and set(observed) == {(1, 1, "cleanup")}
         assert set(ranked) == set(state.legal_actions())
         if state is game:
             expected = ranked
         assert ranked == expected
         assert state.state_hash() == before
+
+
+def test_second_turn_branches_use_the_same_sample_as_the_first_line(monkeypatch):
+    game = turn()
+    cfg = settings()
+    cfg["search"]["branches"] = 2
+    planner = RoundPlanner(5, cfg)
+    seen = {}
+
+    def sample(_, policy, action, seed, deadline, branch=False):
+        if branch:
+            assert seen[action] == seed
+        else:
+            seen[action] = seed
+        return float(action)
+
+    monkeypatch.setattr(planner, "_sample", sample)
+    ranked = planner.ranked_actions(game)
+    assert ranked[0] == max(seen)
+    assert planner.stats["second_branches"] == min(2, len(seen))
 
 
 def test_round_goals_saturate_and_terminal_value_is_raw():

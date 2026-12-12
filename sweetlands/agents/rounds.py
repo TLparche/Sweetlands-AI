@@ -192,7 +192,7 @@ class RoundPolicy(PlanAgent):
 
     def round_value(self, game, round_number):
         score = float(game.scores()[0])
-        if game.is_terminal() or round_number == game.rules.rounds.count:
+        if round_number == game.rules.rounds.count:
             return score
         s, spec = game.state, game.spec
         stage = self.profile["rounds"][round_number - 1]
@@ -237,11 +237,29 @@ class RoundPolicy(PlanAgent):
             result += weight * (attained + stage["next_weight"] * preparation)
         sites = np.count_nonzero((s.flipped | spec.capital_mask) & (s.buildings[0] < 0))
         available = min(sites, stage["site_cap"]) * stage["site_value"]
-        available += min(s.hand[0].sum(), stage["hand_cap"]) * stage["hand_value"]
+        hand = (
+            s.hand[0].sum()
+            + game.rules.rounds.draw[round_number]
+            + s.active_zones.sum()
+        )
+        available += min(hand, stage["hand_cap"]) * stage["hand_value"]
         for r, cap in self.profile["stock_targets"].items():
-            amount = s.resources[0, spec.index["resources"][r]]
+            i = spec.index["resources"][r]
+            amount = s.resources[0, i] + s.income[0, i]
             available += min(cap, amount) * self.profile["resource_weights"][r]
         return result + stage["stock_weight"] * available
+
+
+class _UntilReset:
+    def __init__(self, procedure):
+        self.procedure = procedure
+
+    def __getattr__(self, name):
+        return getattr(self.procedure, name)
+
+    def advance(self, game, key, player):
+        if key != ("reset",):
+            self.procedure.advance(game, key, player)
 
 
 class RoundPlanner:
@@ -254,10 +272,15 @@ class RoundPlanner:
         limits = self.config["search"]
         self.seconds = limits["seconds"] if seconds is None else seconds
         self.samples = limits["samples"]
+        self.branches = limits.get("branches", 0)
         self.widths = {"TURN": limits["candidates"], **limits.get("frames", {})}
         if (
             not np.isfinite(self.seconds)
             or self.seconds <= 0
+            or not isinstance(self.samples, int)
+            or not isinstance(self.branches, int)
+            or self.branches < 0
+            or any(not isinstance(width, int) for width in self.widths.values())
             or min(self.widths.values()) < 2
             or self.samples < 1
         ):
@@ -280,22 +303,30 @@ class RoundPlanner:
         sampled.deadline = deadline
         return sampled
 
-    def _sample(self, game, policy, action, seed, deadline):
+    def _sample(self, game, policy, action, seed, deadline, branch=False):
         child = public_clone(game)
+        if game.state.round < game.rules.rounds.count:
+            child.procedure = _UntilReset(child.procedure)
         child.state.rng.bit_generator.state = np.random.PCG64(seed).state
         child.apply(action)
         while not child.is_terminal():
             if perf_counter() >= deadline:
                 return None
-            if (
-                child.state.round != game.state.round
-                and child.state.stack[-1].kind == "TURN"
-            ):
-                break
             if child.current_actor == CHANCE:
                 child.sample_chance()
             else:
-                child.apply(policy.select_game_action(child))
+                if branch and child.state.stack[-1].kind == "TURN":
+                    ranked = policy.ranked_actions(child)
+                    action = ranked[0]
+                    if len(ranked) > 1:
+                        key = child.layout.decode(ranked[1])
+                        if np.isfinite(policy.decision(child).priority(key)):
+                            action = ranked[1]
+                            branch = False
+                            self.stats["alternative_turns"] += 1
+                else:
+                    action = policy.select_game_action(child)
+                child.apply(action)
         return policy.round_value(child, game.state.round)
 
     def ranked_actions(self, game):
@@ -329,6 +360,19 @@ class RoundPlanner:
                     break
                 values[a] = value
             self.stats["round_samples"] += len(values)
+            if (
+                self.branches
+                and game.state.stack[-1].kind == "TURN"
+                and len(values) == len(active)
+            ):
+                for a in sorted(values, key=values.get, reverse=True)[: self.branches]:
+                    alternative = self._sample(
+                        game, policy, a, seed, deadline, branch=True
+                    )
+                    if alternative is None:
+                        break
+                    self.stats["second_branches"] += 1
+                    values[a] = max(values[a], alternative)
             if len(values) != len(active):
                 self.stats["deadlines"] += 1
                 if sample == 0 and len(values) > 1:
