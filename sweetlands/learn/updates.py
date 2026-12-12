@@ -6,21 +6,37 @@ from .model import batch
 
 
 def gae(values, terminal_reward, lam=0.95):
+    rewards = np.zeros(len(values), dtype=np.float32)
+    rewards[-1:] = terminal_reward
+    return _advantages(values, rewards, lam)
+
+
+def _advantages(values, rewards, lam=0.95):
     adv = np.zeros(len(values), dtype=np.float32)
-    following, carried = terminal_reward, 0.0
+    following = carried = 0.0
     for i in reversed(range(len(values))):
-        carried = following - values[i] + lam * carried
+        carried = rewards[i] + following - values[i] + lam * carried
         adv[i] = carried
         following = values[i]
     return adv
+
+
+def score_targets(ep, center, scale):
+    terminal = (ep.score - center) / scale
+    potentials = np.zeros(len(ep.rows) + 1, dtype=np.float32)
+    if ep.potentials:
+        potentials[:-1] = (np.asarray(ep.potentials) - center) / scale
+    rewards = np.diff(potentials)
+    rewards[-1] += terminal
+    return rewards, terminal - potentials[:-1]
 
 
 def update(model, optimizer, episodes, mode, rng, epochs=2, minibatch=48):
     device = model.boundaries.device
     data = []
     for ep in episodes:
-        reward = (ep.score - model.center) / model.scale
-        advantages = gae(ep.values, reward)
+        rewards, outcomes = score_targets(ep, model.center, model.scale)
+        advantages = _advantages(ep.values, rewards)
         for i, row in enumerate(ep.rows):
             data.append(
                 (
@@ -31,6 +47,7 @@ def update(model, optimizer, episodes, mode, rng, epochs=2, minibatch=48):
                     advantages[i] + ep.values[i],
                     ep.targets[i],
                     ep.score,
+                    outcomes[i],
                 )
             )
     mean, std = np.mean([x[3] for x in data]), np.std([x[3] for x in data])
@@ -39,7 +56,7 @@ def update(model, optimizer, episodes, mode, rng, epochs=2, minibatch=48):
         order = rng.permutation(len(data))
         for start in range(0, len(data), minibatch):
             samples = [data[j] for j in order[start : start + minibatch]]
-            rows, indices, old, adv, returns, targets, scores = zip(
+            rows, indices, old, adv, returns, targets, scores, outcomes = zip(
                 *samples, strict=True
             )
             x = batch(rows, device)
@@ -78,10 +95,10 @@ def update(model, optimizer, episodes, mode, rng, epochs=2, minibatch=48):
                 policy = -(
                     torch.as_tensor(teacher, device=device) * finite_log
                 ).sum() / max(1, trained)
-                critic_target = normalized
+                critic_target = torch.as_tensor(np.asarray(outcomes), device=device)
             else:
                 policy = -logp[chosen].mean()
-                critic_target = normalized
+                critic_target = torch.as_tensor(np.asarray(outcomes), device=device)
             loss = (
                 policy
                 + 0.5 * F.smooth_l1_loss(value, critic_target)

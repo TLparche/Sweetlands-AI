@@ -89,5 +89,6 @@ class CheckpointAgent:
                 info["simulations"],
                 info["candidates"],
                 deadline=start + 1.0,
+                potential=float(game.scores()[0]) if info.get("shaping") else None,
             )
         return int(row["actions"][i])

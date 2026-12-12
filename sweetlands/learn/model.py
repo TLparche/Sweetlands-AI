@@ -67,7 +67,7 @@ class Network(nn.Module):
         self.hist = nn.Linear(width, len(boundaries) + 1)
         self.value = mlp(width, width, 1)
 
-    def forward(self, x):
+    def _policy_value(self, x):
         b = len(x["actions"])
         xy = self.xy.expand(b, -1, -1)
         h = self.cell(signed_log(torch.cat((x["cells"], xy), -1)))
@@ -116,16 +116,15 @@ class Network(nn.Module):
             torch.cat((state[:, None].expand_as(parts), parts, target), -1)
         )
         logits = self.policy(act).squeeze(-1).masked_fill(x["actions"] < 0, -torch.inf)
-        return (
-            logits,
-            self.value(state).squeeze(-1),
-            self.hist(act),
-            self.score(act).squeeze(-1),
-        )
+        return logits, self.value(state).squeeze(-1), act
+
+    def forward(self, x):
+        logits, value, act = self._policy_value(x)
+        return logits, value, self.hist(act), self.score(act).squeeze(-1)
 
     @torch.inference_mode()
     def predict(self, rows):
-        logits, values, _, _ = self(batch(rows, self.boundaries.device))
+        logits, values, _ = self._policy_value(batch(rows, self.boundaries.device))
         policy = logits.log_softmax(-1).cpu().numpy()
         return [
             (p[: len(row["actions"])].copy(), float(v))

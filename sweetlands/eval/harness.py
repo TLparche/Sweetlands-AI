@@ -5,6 +5,7 @@ from time import perf_counter
 import numpy as np
 
 from sweetlands.agents import GreedyAgent, RandomAgent, RolloutAgent
+from sweetlands.agents.planning import LookaheadAgent
 from sweetlands.engine import CHANCE
 from sweetlands.env import SearchState
 
@@ -80,6 +81,7 @@ def evaluate(
             "random": RandomAgent,
             "greedy": GreedyAgent,
             "rollout": partial(RolloutAgent, k=rollouts),
+            "lookahead": LookaheadAgent,
         }.get(agent)
         if make_agent is None:
             raise ValueError("unknown agent")

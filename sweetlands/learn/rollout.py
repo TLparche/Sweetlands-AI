@@ -5,6 +5,7 @@ from time import perf_counter
 import numpy as np
 
 from sweetlands.agents import GreedyAgent
+from sweetlands.agents.strategy import StrategyAgent
 from sweetlands.engine import CHANCE
 from sweetlands.engine.solo import SoloGame, SoloSpec
 from sweetlands.ruleset import load_ruleset
@@ -25,11 +26,19 @@ class Episode:
     latency: list = field(default_factory=list)
     stats: Counter = field(default_factory=Counter)
     score: float = 0
+    potentials: list = field(default_factory=list)
 
 
 def play(spec, encode, infer, mode, character, seed, policy_seed, config):
     rng = np.random.default_rng(policy_seed)
-    greedy = GreedyAgent(policy_seed) if mode == "imitate" else None
+    teacher = None
+    if mode == "imitate":
+        if "teacher_profile" in config:
+            teacher = StrategyAgent(
+                policy_seed, config["teacher_profile"]
+            ).select_game_action
+        else:
+            teacher = GreedyAgent(policy_seed).select_action
     game = SoloGame(spec, seed, character=character)
     ep = Episode(character, seed)
     while not game.is_terminal():
@@ -40,8 +49,10 @@ def play(spec, encode, infer, mode, character, seed, policy_seed, config):
         row = encode(game)
         actions = row["actions"]
         target = None
-        if greedy:
-            action = greedy.select_action(game)
+        if config.get("shaping"):
+            ep.potentials.append(float(game.scores()[0]))
+        if teacher:
+            action = teacher(game)
             i = int(np.searchsorted(actions, action))
             logp, v = 0.0, 0.0
         else:
@@ -61,6 +72,7 @@ def play(spec, encode, infer, mode, character, seed, policy_seed, config):
                     config["scale"],
                     config["simulations"],
                     config["candidates"],
+                    potential=ep.potentials[-1] if ep.potentials else None,
                 )
             else:
                 i = int(rng.choice(len(actions), p=softmax(prior)))
