@@ -7,7 +7,7 @@ from pathlib import Path
 from sweetlands.paths import private_dir
 from sweetlands.ruleset.stage import effective_dir
 
-from .common import TOY, character_factories, check_output, save_json
+from .common import TOY, character_factories, check_output, save_episodes, save_json
 from .harness import evaluate, format_table
 from .multi import evaluate_multi
 
@@ -54,6 +54,9 @@ def main(argv=None):
         "--seed", type=int, default=0, help="first seed in a contiguous set"
     )
     parser.add_argument("--procs", type=int, default=1)
+    parser.add_argument(
+        "--no-progress", action="store_true", help="omit solo progress measurements"
+    )
     parser.add_argument("--rollouts", type=int, default=1)
     parser.add_argument("--strategy-config", type=Path)
     parser.add_argument(
@@ -165,7 +168,12 @@ def main(argv=None):
                         args.checkpoint if args.agent == "improved" else None,
                     )
             result = evaluate(
-                factories, seeds, ruleset_hash=digest, rollouts=args.rollouts, **options
+                factories,
+                seeds,
+                ruleset_hash=digest,
+                rollouts=args.rollouts,
+                record_progress=not args.no_progress,
+                **options,
             )
             if configured:
                 result["strategy_sha256"] = hashlib.sha256(raw).hexdigest()
@@ -176,6 +184,8 @@ def main(argv=None):
     except ValueError as exc:
         parser.error(str(exc))
     result["factory"] = args.factory
+    if args.players == 1 and args.output.suffix.lower() == ".json":
+        save_episodes(args.output.with_suffix(".jsonl"), result["episodes"])
     save_json(args.output, result)
     print(format_table(result))
     return 0

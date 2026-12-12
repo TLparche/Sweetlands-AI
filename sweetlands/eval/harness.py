@@ -7,14 +7,18 @@ import numpy as np
 from sweetlands.agents import GreedyAgent, RandomAgent, RolloutAgent
 from sweetlands.agents.planning import LookaheadAgent
 from sweetlands.engine import CHANCE
+from sweetlands.engine.solo import SoloGame
 from sweetlands.env import SearchState
 
 from .common import engine_config, map_games
+from .progress import Progress, progress_summary
 
 
 def summarize(rows, thresholds, quantiles):
     scores = np.array([r["score"] for r in rows], dtype=float)
+    progress = progress_summary(rows, quantiles)
     return {
+        **({"progress": progress} if progress else {}),
         "games": len(rows),
         "mean": float(scores.mean()),
         "std": float(scores.std()),
@@ -25,22 +29,31 @@ def summarize(rows, thresholds, quantiles):
     }
 
 
-def _episode(job, factories, make_agent):
+def _episode(job, factories, make_agent, record_progress=True):
     character, seed = job
     start = perf_counter()
     game = factories[character](seed)
     policy = make_agent(seed)
     state = SearchState(game)
+    progress = (
+        Progress(game) if record_progress and isinstance(game, SoloGame) else None
+    )
     decisions = 0
     while not game.is_terminal():
         if game.current_actor == CHANCE:
-            game.sample_chance()
+            if progress:
+                progress.step(game)
+            else:
+                game.sample_chance()
         else:
             if hasattr(policy, "select_game_action"):
                 action = policy.select_game_action(game)
             else:
                 action = policy.select_action(state)
-            game.apply(action)
+            if progress:
+                progress.step(game, action)
+            else:
+                game.apply(action)
             decisions += 1
     return {
         "character": character,
@@ -48,6 +61,7 @@ def _episode(job, factories, make_agent):
         "decisions": decisions,
         "score": float(game.scores()[0]),
         "state_hash": game.state_hash(),
+        **({"progress": progress.finish(game)} if progress else {}),
         "seconds": perf_counter() - start,
     }
 
@@ -64,6 +78,7 @@ def evaluate(
     thresholds=(),
     quantiles=(0.1, 0.5, 0.9),
     checkpoint=None,
+    record_progress=True,
 ):
     seeds = list(seeds)
     if not factories or not seeds or any(seed < 0 for seed in seeds):
@@ -101,7 +116,12 @@ def evaluate(
             }
         )
     jobs = [(character, seed) for character in factories for seed in seeds]
-    run = partial(_episode, factories=factories, make_agent=make_agent)
+    run = partial(
+        _episode,
+        factories=factories,
+        make_agent=make_agent,
+        record_progress=record_progress,
+    )
     start = perf_counter()
     with map_games(run, jobs, procs) as results:
         rows = list(results)
