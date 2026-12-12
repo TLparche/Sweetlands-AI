@@ -99,6 +99,39 @@ def test_second_turn_branches_use_the_same_sample_as_the_first_line(monkeypatch)
     assert planner.stats["second_branches"] == min(2, len(seen))
 
 
+def test_final_build_comparison_covers_distinct_kinds(monkeypatch):
+    game = turn()
+    game.state.round = game.rules.rounds.count
+    game.state.flipped.fill(True)
+    game.apply(game.layout.encode("space", "work", "slot"))
+    cfg = settings()
+    cfg["search"].update(frames={"BUILD": 2}, distinct_final_builds=True)
+    planner = RoundPlanner(5, cfg)
+    policy = planner.policy(game)
+    monkeypatch.setattr(
+        type(policy.decision(game)),
+        "priority",
+        lambda self, key: (
+            {"arch": 3, "post": 2}.get(key[-2], 0) if key[0] == "build" else 0
+        ),
+    )
+    seen = []
+
+    def sample(_, policy, action, seed, deadline):
+        seen.append(game.layout.decode(action)[:2])
+        return 0
+
+    monkeypatch.setattr(planner, "_sample", sample)
+    assert (
+        sum(
+            game.layout.decode(a)[:2] == ("build", "arch") for a in game.legal_actions()
+        )
+        > 1
+    )
+    planner.ranked_actions(game)
+    assert seen == [("build", "arch"), ("build", "post")]
+
+
 def test_round_goals_saturate_and_terminal_value_is_raw():
     game = turn()
     plan = RoundPlanner(0, settings()).policy(game)

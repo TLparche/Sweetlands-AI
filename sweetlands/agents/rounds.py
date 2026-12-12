@@ -357,6 +357,7 @@ class RoundPlanner:
         self.seconds = limits["seconds"] if seconds is None else seconds
         self.samples = limits["samples"]
         self.branches = limits.get("branches", 0)
+        self.distinct_final_builds = limits.get("distinct_final_builds", False)
         self.widths = {"TURN": limits["candidates"], **limits.get("frames", {})}
         if (
             not np.isfinite(self.seconds)
@@ -431,6 +432,17 @@ class RoundPlanner:
             reverse=True,
         )
         active = ranked[:width]
+        if (
+            self.distinct_final_builds
+            and game.state.stack[-1].kind == "BUILD"
+            and game.state.round == game.rules.rounds.count
+        ):
+            first = {}
+            for a in ranked:
+                key = game.layout.decode(a)
+                group = key[:2] if key[0] == "build" else key[:1]
+                first.setdefault(group, a)
+            active = list(dict.fromkeys([*first.values(), *active]))[:width]
         if len(active) < 2:
             return ranked
         totals = dict.fromkeys(active, 0.0)
