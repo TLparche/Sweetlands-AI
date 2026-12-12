@@ -86,6 +86,14 @@ class _RoundDecision(_PlanDecision):
     def resource_value(self, resource, income):
         if income and not self.stage["income"]:
             return 0
+        if income and "income_prices" in self.p:
+            i = self.spec.index["resources"][resource]
+            return (
+                self.left
+                * self.stage["income"]
+                * self.p["income_prices"][resource]
+                / (1 + self.s.income[0, i] / self.w["saturation"])
+            )
         return super().resource_value(resource, income)
 
     def effect(self, e):
@@ -269,6 +277,44 @@ class RoundPolicy(PlanAgent):
     def decision(self, game):
         return _RoundDecision(game, self.profile)
 
+    def cash_demand(self, game, round_number):
+        decision = self.decision(game)
+        decision.round = round_number + 1
+        decision.left = game.rules.rounds.count - decision.round
+        decision.stage = self.profile["rounds"][round_number]
+        money = game.spec.settings.money
+
+        def price(cost):
+            return sum(
+                game.amount(0, e.res[money])
+                for e in cost
+                if e.op == "pay" and money in e.res
+            )
+
+        best = (0.0, 0)
+        for i in np.flatnonzero(game.state.hand[0]):
+            key = game.rules.cards[i].id
+            cost = price(game._price(i))
+            if cost:
+                net = decision.card(key)
+                if net > self.profile["weights"]["minimum_play"] and net > best[0]:
+                    best = net, cost
+        fees = max(
+            (
+                price(game.area_cost(space))
+                for space in game.rules.spaces
+                if self.profile["spaces"].get(space.id) in decision.stage["key_spaces"]
+                and (space.opens_round or 1) <= decision.round
+            ),
+            default=0,
+        )
+        shortages = 0
+        for r in self.profile["basics"]:
+            i = game.spec.index["resources"][r]
+            projected = game.state.resources[0, i] + game.state.income[0, i]
+            shortages += max(0, self.profile["stock_targets"][r] - projected)
+        return best[1] + fees + shortages * self.profile["purchase_price"]
+
     def round_value(self, game, round_number):
         score = float(game.scores()[0])
         if round_number == game.rules.rounds.count:
@@ -279,6 +325,14 @@ class RoundPolicy(PlanAgent):
         current = ch["goals"][round_number - 1]
         following = ch["goals"][round_number]
         weights = self.profile["goal_weights"]
+        money = spec.settings.money
+        future_income = game.rules.rounds.count - round_number
+        demand = (
+            self.cash_demand(game, round_number)
+            if "income_prices" in self.profile
+            else None
+        )
+        cash = s.resources[0, spec.index["resources"][money]]
         result = stage["score_weight"] * score
         if stage.get("zone_ready") and spec.draw_zones:
             land, road = _zone_gaps(game)
@@ -313,11 +367,15 @@ class RoundPolicy(PlanAgent):
             else:
                 sel = game.rules.selectors[spec.index["selectors"][key]]
                 count = game.procedure.count(game, 0, sel)
+            if demand is not None and key == "income_" + money:
+                count = min(count, max(0, demand - cash) / future_income)
             attained = min(count, current.get(key, 0))
             preparation = max(0, min(count, following.get(key, 0)) - attained)
             weight = weights[key]
             if key.startswith("income_") or key == "minimum_income":
                 weight *= stage["income_weight"]
+                if demand is not None:
+                    weight *= future_income
             result += weight * (attained + stage["next_weight"] * preparation)
         sites = np.count_nonzero((s.flipped | spec.capital_mask) & (s.buildings[0] < 0))
         available = min(sites, stage["site_cap"]) * stage["site_value"]
@@ -330,6 +388,8 @@ class RoundPolicy(PlanAgent):
         for r, cap in self.profile["stock_targets"].items():
             i = spec.index["resources"][r]
             amount = s.resources[0, i] + s.income[0, i]
+            if demand is not None and r == money:
+                cap, amount = demand, cash
             available += min(cap, amount) * self.profile["resource_weights"][r]
         return result + stage["stock_weight"] * available
 

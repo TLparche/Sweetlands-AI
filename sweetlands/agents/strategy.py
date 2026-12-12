@@ -38,7 +38,7 @@ class _Decision:
     def __init__(self, game, profile):
         self.g, self.s, self.spec = game, game.state, game.spec
         self.p = profile
-        self.frame = self.s.stack[-1]
+        self.frame = self.s.stack[-1] if self.s.stack else None
         self.round = self.s.round
         self.left = game.rules.rounds.count - self.round
         self.ch = game.rules.characters[self.s.characters[0]].id

@@ -11,7 +11,7 @@ from sweetlands.agents.rounds import RoundPlanner, _zone_gaps
 from sweetlands.engine import CHANCE
 from sweetlands.engine.solo import SoloGame
 from sweetlands.eval import cli
-from sweetlands.ruleset.dsl import Count, Number, Points, Repeat
+from sweetlands.ruleset.dsl import Count, Number, Points, Repeat, Resources
 
 
 def settings():
@@ -154,6 +154,29 @@ def test_round_goals_saturate_and_terminal_value_is_raw():
         else:
             game.apply(plan.select_game_action(game))
     assert plan.round_value(game, 2) == float(game.scores()[0])
+
+
+def test_cash_needs_a_profitable_use_and_income_needs_another_payment():
+    game = turn()
+    plan = RoundPlanner(0, settings()).policy(game)
+    p = plan.profile
+    p.update(basics=[], income_prices={"ore": 0.4}, purchase_price=2)
+    p["weights"].update(minimum_play=0, saturation=2)
+    for stage in p["rounds"]:
+        stage.update(income=1, score_weight=0)
+    i = game.spec.index["cards"]["note"]
+    game.rules.cards[i].cost.append(Resources(op="pay", res={"ore": 2}))
+    game.state.hand[0, i] = 1
+    game.state.stack.clear()
+    assert plan.cash_demand(game, 1) == 2
+    assert plan.decision(game).resource_value("ore", True) > 0
+    funded = plan.round_value(game, 1)
+    game.state.resources[0, 0] += 2
+    assert plan.round_value(game, 1) == funded
+    p["weights"]["minimum_play"] = 1000
+    assert plan.cash_demand(game, 1) == 0
+    game.state.round = game.rules.rounds.count
+    assert plan.decision(game).resource_value("ore", True) == 0
 
 
 def test_repeated_card_effect_counts_current_public_tags():
