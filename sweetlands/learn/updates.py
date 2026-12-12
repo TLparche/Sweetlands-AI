@@ -7,7 +7,7 @@ from .model import batch
 
 def gae(values, terminal_reward, lam=0.95):
     rewards = np.zeros(len(values), dtype=np.float32)
-    rewards[-1] = terminal_reward
+    rewards[-1:] = terminal_reward
     return _advantages(values, rewards, lam)
 
 

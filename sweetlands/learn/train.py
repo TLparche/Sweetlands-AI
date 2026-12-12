@@ -91,7 +91,11 @@ def train(args):
     frozen.mkdir()
     for section in directory.glob("*.json"):
         shutil.copyfile(section, frozen / section.name)
-    if ruleset_hash(load_ruleset(frozen)) != stage_hash:
+    frozen_rules = load_ruleset(frozen)
+    if (
+        ruleset_hash(frozen_rules) != stage_hash
+        or SoloSpec(frozen_rules).signature != spec.signature
+    ):
         raise ValueError("rules changed during run initialization")
     writer = MetricsWriter(run)
     commit = subprocess.check_output(
@@ -174,6 +178,7 @@ def train(args):
         info.update(
             algorithm=args.algorithm,
             commit=commit,
+            stage_hash=stage_hash,
             training_seed=args.seed,
             workers=args.workers,
             games_per_worker=args.games_per_worker,
