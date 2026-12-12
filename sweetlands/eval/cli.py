@@ -22,7 +22,7 @@ def main(argv=None):
     )
     parser.add_argument(
         "--agent",
-        choices=("random", "greedy", "rollout", "policy", "search"),
+        choices=("random", "greedy", "rollout", "lookahead", "policy", "search"),
         default="random",
     )
     selection = parser.add_mutually_exclusive_group()
@@ -40,6 +40,11 @@ def main(argv=None):
     )
     parser.add_argument("--output", type=Path, required=True)
     args = parser.parse_args(argv)
+    if args.agent == "lookahead":
+        if args.players != 1:
+            parser.error("lookahead requires a solo game")
+        args.ruleset = args.ruleset or effective_dir(private_dir())
+        args.factory = args.factory or "sweetlands.engine.solo:build_factory"
     if args.agent in ("policy", "search"):
         if args.players > 1:
             parser.error("checkpoint agents support solo evaluation only")
