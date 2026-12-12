@@ -223,6 +223,15 @@ class MoveSupport(EffectNode):
     destination: Literal["other_open", "vacated"]
 
 
+class CopySpace(EffectNode):
+    op: Literal["copy_space"]
+    targets: list[Id] = links("spaces", min_length=1)
+    require_open_slot: bool
+    require_revealed: bool
+    pay_target_cost: bool
+    apply_target_modifiers: bool
+
+
 class Convert(EffectNode):
     op: Literal["convert"]
     from_: Id = links("resources", alias="from")
@@ -395,6 +404,7 @@ type Effect = Annotated[
 
 type ProcedureEffect = Annotated[
     Acquisition
+    | CopySpace
     | Industry
     | ActivateMarker
     | FirstThen
