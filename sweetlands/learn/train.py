@@ -1,6 +1,7 @@
 import argparse
 import json
 import math
+import shutil
 import subprocess
 from collections import Counter
 from pathlib import Path
@@ -61,7 +62,12 @@ def train(args):
     torch.manual_seed(args.seed)
     rng = np.random.default_rng(args.seed)
     root = private_dir()
-    directory = args.ruleset or effective_dir(root)
+    directory = args.ruleset
+    if directory is None and args.initial is not None:
+        saved_rules = args.initial.parent / "ruleset"
+        if saved_rules.is_dir():
+            directory = saved_rules
+    directory = directory or effective_dir(root)
     spec = SoloSpec(load_ruleset(directory))
     game = SoloGame(spec, 0)
     chars = args.characters or sorted(spec.index["characters"])
@@ -73,6 +79,12 @@ def train(args):
     view = panels(root / "runs", chars)
     run = root / "runs" / args.run
     run.mkdir(exist_ok=False)
+    frozen = run / "ruleset"
+    frozen.mkdir()
+    for section in directory.glob("*.json"):
+        shutil.copyfile(section, frozen / section.name)
+    if SoloSpec(load_ruleset(frozen)).signature != spec.signature:
+        raise ValueError("rules changed during run initialization")
     writer = MetricsWriter(run)
     commit = subprocess.check_output(
         ["git", "rev-parse", "HEAD"], cwd=Path(__file__).resolve().parent, text=True
@@ -94,7 +106,7 @@ def train(args):
             result.append((mode, ch, game_seed, policy_seed, config))
         return result
 
-    with Rollouts(directory, args.workers) as workers:
+    with Rollouts(frozen, args.workers) as workers:
         if args.initial:
             model, _, info = restore(args.initial, game, args.device)
             if (

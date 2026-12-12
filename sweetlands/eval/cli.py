@@ -38,7 +38,10 @@ def main(argv=None):
             from sweetlands.paths import private_dir
             from sweetlands.ruleset.stage import effective_dir
 
-            args.ruleset = effective_dir(private_dir())
+            saved_rules = Path(args.checkpoint).parent / "ruleset"
+            args.ruleset = (
+                saved_rules if saved_rules.is_dir() else effective_dir(private_dir())
+            )
         args.factory = args.factory or "sweetlands.engine.solo:build_factory"
     else:
         args.ruleset = args.ruleset or TOY
