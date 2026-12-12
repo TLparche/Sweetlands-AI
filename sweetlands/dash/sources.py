@@ -94,6 +94,19 @@ def read_result(path):
     overall = statistics(
         [n for group in scores.values() for n in group], doc.get("overall", {})
     )
+    means = {
+        stage: {key: stats["mean"] for key, stats in columns.items()}
+        for stage, columns in doc.get("overall", {}).get("progress", {}).items()
+    }
+    if not means:
+        breakdown = defaultdict(list)
+        for row in doc.get("episodes", []):
+            for key, value in row.get("breakdown", {}).items():
+                breakdown[key].append(value)
+        means["final"] = {
+            key: float(np.mean(values)) for key, values in breakdown.items()
+        }
+    means.setdefault("final", {})["score"] = overall["mean"]
     return "evaluation", {
         **{
             key: doc.get(key)
@@ -106,5 +119,6 @@ def read_result(path):
             )
         },
         "overall": overall,
+        "progress": means,
         "by_character": characters,
     }

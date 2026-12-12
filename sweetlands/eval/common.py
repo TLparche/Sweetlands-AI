@@ -78,6 +78,22 @@ def save_json(path, value):
         temp.unlink(missing_ok=True)
 
 
+def save_episodes(path, rows):
+    path = Path(path)
+    path.parent.mkdir(parents=True, exist_ok=True)
+    with NamedTemporaryFile(dir=path.parent, delete=False) as stream:
+        temp = Path(stream.name)
+    try:
+        with temp.open("w", encoding="utf-8") as stream:
+            for row in rows:
+                stream.write(
+                    json.dumps(row, ensure_ascii=False, allow_nan=False) + "\n"
+                )
+        temp.replace(path)
+    finally:
+        temp.unlink(missing_ok=True)
+
+
 @contextmanager
 def map_games(function, jobs, procs):
     if procs < 1:
