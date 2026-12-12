@@ -10,6 +10,8 @@ from torch.nn import functional as F
 
 from sweetlands.agents.improvement import ImprovedAgent
 from sweetlands.agents.portfolio import PortfolioAgent
+from sweetlands.dash.metrics import MetricsWriter
+from sweetlands.dash.sources import statistics
 from sweetlands.engine import CHANCE
 from sweetlands.engine.solo import SoloGame, SoloSpec
 from sweetlands.eval.common import check_output, save_json
@@ -103,31 +105,65 @@ def collect(
     return data, episodes, agreement
 
 
-def fit(model, optimizer, data, rng, epochs, minibatch):
+def write_metrics(run, step, episodes, panel, **extra):
+    scores = [row["score"] for row in episodes]
+    characters = sorted({row["character"] for row in episodes})
+    MetricsWriter(run).write(
+        step=step,
+        panel=panel,
+        by_character={
+            ch: float(np.mean([r["score"] for r in episodes if r["character"] == ch]))
+            for ch in characters
+        },
+        **statistics(scores, {}),
+        **extra,
+    )
+
+
+def fit(model, optimizer, data, rng, epochs, minibatch, *, slow=(), plans=None):
+    if not data or min(epochs, minibatch) < 1:
+        raise ValueError("expected examples and positive batch sizes")
+    if (model.plan_head is not None) != (plans is not None):
+        raise ValueError("conditional training requires sampled plan targets")
+    if plans is not None and len(plans) != len(data):
+        raise ValueError("expected one plan per example")
+    slow = np.asarray(slow, dtype=np.intp)
+    if plans is not None:
+        plans = np.asarray(plans, dtype=np.int64)
     total = 0.0
+    count = 0
     model.train()
     device = model.boundaries.device
     for _ in range(epochs):
         order = rng.permutation(len(data))
+        batches = []
         for start in range(0, len(order), minibatch):
-            rows, choices, scores = zip(
-                *(data[i] for i in order[start : start + minibatch]), strict=True
-            )
+            batches.append(order[start : start + minibatch])
+            if len(slow):
+                batches.append(rng.choice(slow, size=len(batches[-1]), replace=True))
+        for indices in batches:
+            rows, choices, scores = zip(*(data[i] for i in indices), strict=True)
             x = batch(rows, device)
-            logits, value, _ = model._policy_value(x)
+            logits, value, _, predicted = model._policy_value(x, return_plan=True)
             targets = (
                 torch.as_tensor(scores, device=device, dtype=value.dtype) - model.center
             ) / model.scale
             loss = F.cross_entropy(
                 logits, torch.tensor(choices, device=device)
             ) + 0.5 * F.smooth_l1_loss(value, targets)
+            if plans is not None:
+                target = torch.as_tensor(plans[indices], device=device)
+                known = target >= 0
+                if known.any():
+                    loss = loss + F.cross_entropy(predicted[known], target[known])
             optimizer.zero_grad(set_to_none=True)
             loss.backward()
             torch.nn.utils.clip_grad_norm_(model.parameters(), 1.0)
             optimizer.step()
             total += float(loss.detach()) * len(rows)
+            count += len(rows)
     model.eval()
-    return total / (len(data) * epochs)
+    return total / count
 
 
 def main(argv=None):
@@ -293,6 +329,7 @@ def main(argv=None):
             }
         )
         save_json(args.output / "iterations.json", history)
+        write_metrics(args.output, iteration, evaluation, "dev", examples=len(data))
         print(iteration, len(data), dev["mean"], flush=True)
 
 

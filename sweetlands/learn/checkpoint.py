@@ -48,6 +48,7 @@ def restore(path, game, device):
         info["center"],
         info["scale"],
         info["width"],
+        len(info.get("plan_classes", ())),
     )
     model.load_state_dict(data["weights"])
     return model.to(device).eval(), encode, info

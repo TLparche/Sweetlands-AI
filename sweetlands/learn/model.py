@@ -36,7 +36,7 @@ def signed_log(x):
 
 
 class Network(nn.Module):
-    def __init__(self, geometry, example, boundaries, center, scale, width=96):
+    def __init__(self, geometry, example, boundaries, center, scale, width=96, plans=0):
         super().__init__()
         for key in (
             "incidence",
@@ -72,8 +72,10 @@ class Network(nn.Module):
         self.score = nn.Linear(width, 1)
         self.hist = nn.Linear(width, len(boundaries) + 1)
         self.value = mlp(width, width, 1)
+        self.plan_head = nn.Linear(width, plans) if plans else None
+        self.plan_context = nn.Linear(plans, width, bias=False) if plans else None
 
-    def _policy_value(self, x):
+    def _policy_value(self, x, *, return_plan=False):
         b = len(x["actions"])
         xy = self.xy.expand(b, -1, -1)
         h = self.cell(signed_log(torch.cat((x["cells"], xy), -1)))
@@ -113,6 +115,10 @@ class Network(nn.Module):
             )
         )
         ids = x["actions"].clamp_min(0)
+        plan = None
+        if self.plan_head is not None:
+            plan = self.plan_head(state)
+            state = state + self.plan_context(plan.softmax(-1))
         tokens = torch.cat((state[:, None] * 0, h, e, c, s), 1)
         target = tokens.gather(
             1, self.targets[ids].unsqueeze(-1).expand(-1, -1, self.width)
@@ -124,7 +130,8 @@ class Network(nn.Module):
             torch.cat((state[:, None].expand_as(parts), parts, target), -1)
         )
         logits = self.policy(act).squeeze(-1).masked_fill(x["actions"] < 0, -torch.inf)
-        return logits, self.value(state).squeeze(-1), act
+        outputs = logits, self.value(state).squeeze(-1), act
+        return (*outputs, plan) if return_plan else outputs
 
     def forward(self, x):
         logits, value, act = self._policy_value(x)
