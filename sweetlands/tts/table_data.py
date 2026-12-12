@@ -72,8 +72,12 @@ def table_data(root, save, layout):
         return objects[guid]["AttachedSnapPoints"]
 
     hud = read_json(root / "tts/hud.json")
-    assets = bind_hud({"icons": hud["icons"]}, save, base, [])
-    labels = dict(base["labels"])
+    icons = dict(hud["icons"])
+    for group in ("tech_tiles", "support_tiles"):
+        for key, guid in layout[group].items():
+            icons[key] = {"guid": guid, "path": ["CustomImage", "ImageURL"]}
+    assets = bind_hud({"icons": icons}, save, base, [])
+    labels = {**base["labels"], **layout["interface"]["labels"]}
     for group in (
         "cards",
         "characters",
@@ -85,11 +89,51 @@ def table_data(root, save, layout):
         "buildings",
         "tracks",
     ):
-        labels.update({r.id: r.label or r.id for r in getattr(rules, group)})
+        for row in getattr(rules, group):
+            if row.label:
+                labels[row.id] = row.label.split(" / ")[0]
+    for ch in rules.characters:
+        for rule in rules.conversions:
+            if rule.label:
+                labels[rule.id] = labels[rule.id].replace(ch.id, labels[ch.id])
+    geometry = layout["geometry"]
+    primary = objects[roles["deck.primary"][0]]
+    card_width, card_height = (
+        size * primary["Transform"]["scale" + axis]
+        for size, axis in zip(geometry["card_size"], "XZ", strict=True)
+    )
+    main = objects[board["main"]]
+    width, height = geometry["texture"]
+    unit = geometry["pixels_per_local_unit"]
+    scores = []
+    for start, end, left, right, pixel_y in geometry["score_rows"]:
+        for n in range(start, end + 1):
+            x = left + (right - left) * (n - start) / max(1, end - start)
+            scores.append(
+                anchor(
+                    main, [(width / 2 - x) / unit, 0.16, (pixel_y - height / 2) / unit]
+                )
+            )
+    bounds = {}
+    for guid, (w, h) in geometry["footprints"].items():
+        corners = [
+            anchor(objects[guid], [w * x / 2, 0, h * z / 2])
+            for x in (-1, 1)
+            for z in (-1, 1)
+        ]
+        bounds[guid] = [
+            min(p[0] for p in corners),
+            max(p[0] for p in corners),
+            min(p[2] for p in corners),
+            max(p[2] for p in corners),
+        ]
     physical = {
+        "board_bounds": bounds,
+        "inactive": layout["inactive"],
         "roles": roles,
         "seats": {},
         "labels": labels,
+        "site_labels": {},
         "icons": base["hud_icons"],
         "side": board["side"],
         "side_label": rules.maps[0].sides[0].label,
@@ -123,9 +167,14 @@ def table_data(root, save, layout):
             geo[board["reference"]],
             {dump["capitals"][k]: xy for k, xy in board["capitals"].items()},
         ),
-        "card_icons": {
-            ids[0]: name for name, ids in rules.meta.icon_tags.items() if len(ids) == 1
-        },
+        "prompts": layout["interface"]["prompts"],
+        "card_icons": layout["interface"]["glyphs"],
+        "card_width": card_width,
+        "card_height": card_height,
+        "strip": card_height * geometry["strip_fraction"],
+        "fan_count": geometry["fan_count"],
+        "score_track": scores,
+        "geometry_evidence": geometry["evidence"],
     }
     for guid in [
         *layout["tech_tiles"].values(),
@@ -136,26 +185,46 @@ def table_data(root, save, layout):
     for guid in board["loose"]:
         face = dump["faces"][board["tokens"][guid]["reward"]]
         physical["terrain_faces"][str(face)] = guid
-    for deck in rules.solo_decks:
+    support_board = objects[board["support_board"]]
+    for i, deck in enumerate(rules.solo_decks):
         row = physical["decks"][deck.id]
+        step = support_board["Transform"]["scaleX"] * geometry["deck_gap"]
+        x = (i - (len(rules.solo_decks) - 1) / 2) * step
+        tf = support_board["Transform"]
+        row["position"] = [tf["posX"] + x, tf["posY"] + 0.12, tf["posZ"] + step * 1.6]
+        row["reveal"] = [
+            row["position"][0],
+            tf["posY"] + 0.12,
+            row["position"][2] + step,
+        ]
         notes = {
             c["GMNotes"]: c["GUID"] for c in objects[row["guid"]]["ContainedObjects"]
         }
         row["cards"] = {c.id: notes[c.label] for c in deck.cards}
     for space, slots in layout["slots"].items():
         physical["slots"][space] = {
-            slot: anchor(objects[v["board"]], v["local"]) for slot, v in slots.items()
+            slot: anchor(
+                objects[v["board"]], snaps(v["board"])[v["snap"] - 1]["Position"]
+            )
+            for slot, v in slots.items()
         }
     for color, seat in board["seats"].items():
         natives = layout["seats"][color]
         character = roles["board.character." + color.lower()][0]
         states = {int(i): o for i, o in objects[character].get("States", {}).items()}
         states[1] = objects[character]
-        characters = {
-            board["characters"][o["Nickname"]]: {"state": i, "guid": o["GUID"]}
-            for i, o in states.items()
-            if o["Nickname"] in board["characters"]
-        }
+        by_name = {o["Nickname"]: (i, o["GUID"]) for i, o in states.items()}
+        characters = {}
+        for ch in rules.characters:
+            names = [n for n, key in board["characters"].items() if key == ch.id]
+            names.extend((ch.label or "").split(" / "))
+            matches = {by_name[n] for n in names if n in by_name}
+            if len(matches) != 1:
+                raise ValueError(
+                    f"missing or ambiguous character board for {color}/{ch.id}"
+                )
+            index, guid = matches.pop()
+            characters[ch.id] = {"state": index, "guid": guid, "board": ch.board}
         mat, estate = objects[seat["personal"]], objects[seat["map"]]
         graph = geo[seat["map"]]
         points = {}
@@ -165,6 +234,14 @@ def table_data(root, save, layout):
             points[key].append(
                 estate["Transform"]["rotY"] + snap.get("Rotation", {}).get("y", 0)
             )
+        for edge, definition in graph["edges"].items():
+            endpoints = [
+                graph["vertices"][v]["local_xz"] for v in definition["vertices"]
+            ]
+            start, end = [anchor(estate, [x, 0, z]) for x, z in endpoints]
+            p = points[edge]
+            p[0], p[2] = (start[0] + end[0]) / 2, (start[2] + end[2]) / 2
+            p[3] = math.degrees(math.atan2(start[2] - end[2], end[0] - start[0])) % 180
         for physical_id, engine_id in dump["capitals"].items():
             x, z = board["graphs"][seat["map"]]["points"]["hex"][physical_id]
             points[engine_id] = anchor(estate, [x, 0.1, z])
@@ -240,7 +317,63 @@ def table_data(root, save, layout):
                 k: anchor(objects[character], snaps(character)[i - 1]["Position"])
                 for k, i in indices.items()
             }
+        tf = objects[character]["Transform"]
+        half_width, half_depth = (
+            s * tf["scale" + a] / 2
+            for s, a in zip(geometry["mat_size"], "XZ", strict=True)
+        )
+        edge = tf["posZ"] - half_depth
+        floor = geometry["table_height"]
+        columns = [
+            [home(g)[0], floor, edge + card_height / 2 - physical["strip"]]
+            for g in seat["columns"]
+        ]
+        sign = 1 if tf["posX"] > estate["Transform"]["posX"] else -1
+        outer = abs(tf["posX"]) + half_width + card_width
+        count = int((geometry["table_limit"] - outer) / (card_width * 1.15)) + 1
+        fan_depth = card_height + geometry["fan_count"] * physical["strip"]
+        used = [
+            [sign * (outer + j * card_width * 1.15), floor, tf["posZ"] + dz * fan_depth]
+            for dz in (0, 1, -1, 2, -2, 3, -3)
+            if abs(tf["posZ"] + dz * fan_depth) + fan_depth
+            < geometry["table_limit"] * 0.65
+            for j in range(count)
+        ]
+        used = [
+            p
+            for p in used
+            if all(
+                p[0] + card_width / 2 < left
+                or p[0] - card_width / 2 > right
+                or p[2] + fan_depth - card_height / 2 < bottom
+                or p[2] - card_height / 2 > top
+                for left, right, bottom, top in bounds.values()
+            )
+        ]
+        if not used:
+            raise ValueError(f"no clear space for played cards at {color}")
+        for guid in physical["terrain_faces"].values():
+            home(guid)
         physical["seats"][color] = {
+            "used": used,
+            "edge": edge,
+            "mat_bounds": [
+                tf["posX"] - half_width,
+                tf["posX"] + half_width,
+                edge,
+                edge + 2 * half_depth,
+            ],
+            "bags": {
+                p["guid"]: p.get("id", p["kind"])
+                for p in seat["supplies"]
+                if p["kind"] in ("terrain", "road")
+            },
+            "radius": min(
+                math.dist(points[a][:3], points[b][:3])
+                for a, b in zip(engine["cells"], engine["cells"][1:])
+                if a in points and b in points
+            )
+            * 0.42,
             "character": character,
             "characters": characters,
             "map": seat["map"],
@@ -257,6 +390,34 @@ def table_data(root, save, layout):
             "rabbits": natives["rabbits"],
             "labs": lab_guids,
             "lab_points": labs,
-            "columns": [home(g) for g in seat["columns"]],
+            "columns": columns,
         }
+    ref = next(iter(physical["seats"].values()))
+    for group, name in ((engine["cells"], "칸"), (engine["edges"], "변")):
+        for band, keys in enumerate(
+            _bands(group, ref["anchors"], ref["radius"] / 2), 1
+        ):
+            for i, key in enumerate(keys, 1):
+                physical["site_labels"][key] = f"{band}행 {i}번째 {name}"
+    for space in rules.spaces:
+        for i, slot in enumerate(space.slots, 1):
+            labels[slot.id] = f"{i}번째 원"
+    for board_rule in rules.personal_boards:
+        for line in board_rule.rows:
+            for i, slot in enumerate(line.slots, 1):
+                labels[slot.id] = f"{i}번째 자리"
+    for group, color_id in rules.rounds.solo.columns.items():
+        labels[color_id] = labels[group]
+        track = next((t for t in rules.tracks if t.group == group), None)
+        if track and track.id in physical["icons"]:
+            physical["icons"][color_id] = physical["icons"][track.id]
     return {"engine": engine, "table": physical}, assets
+
+
+def _bands(ids, points, tolerance):
+    rows = []
+    for key in sorted(ids, key=lambda k: -points[k][2]):
+        if not rows or abs(points[rows[-1][0]][2] - points[key][2]) > tolerance:
+            rows.append([])
+        rows[-1].append(key)
+    return [sorted(row, key=lambda k: points[k][0]) for row in rows]
