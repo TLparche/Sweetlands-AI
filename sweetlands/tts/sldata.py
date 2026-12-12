@@ -2,6 +2,7 @@ from pathlib import Path
 from xml.etree import ElementTree as ET
 
 from sweetlands.crosscheck.bindings import dump_data
+from sweetlands.engine.components import for_players
 from sweetlands.extract.inventory import read_json
 from sweetlands.ruleset import load_ruleset, ruleset_hash
 from sweetlands.ruleset.stage import effective_dir
@@ -33,7 +34,7 @@ def lua_effects(value):
 
 def build_sldata(root):
     root = Path(root)
-    rules = load_ruleset(effective_dir(root))
+    rules = for_players(load_ruleset(effective_dir(root)), 1)
     mapping = action_map(root)
     roles = read_json(root / "inventory" / "roles.json")
     counters = {}
