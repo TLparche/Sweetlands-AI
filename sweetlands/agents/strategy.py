@@ -389,19 +389,14 @@ class _Decision:
                 return False
         return True
 
-    def purchase_plan(self):
-        if self.purchase is not None:
-            return self.purchase
-        funds = self.stock(self.spec.settings.money)
-        price = self.p["purchase_price"]
-        best = (-self.w["stop"], None)
+    def open_purchases(self, actions):
         for space in self.g.rules.spaces:
             if (space.opens_round or 1) > self.round or space.id not in self.p[
                 "spaces"
             ]:
                 continue
             action = self.p["spaces"][space.id]
-            if action not in self.p["purchasable"]:
+            if action not in actions:
                 continue
             for i, slot in enumerate(space.slots):
                 if self.s.occupancy[self.spec.slot_index[space.id, slot.id]] == -1:
@@ -413,6 +408,21 @@ class _Decision:
                 for e in slot.cost
             ):
                 continue
+            yield space, action, i, slot
+
+    def purchase_value(self, action, slot_index, shortage):
+        value = self.space(action, slot_index) - shortage * self.w["buy_penalty"]
+        if not self.s.discs[0]:
+            value -= (slot_index + 1) * self.w["slot_cost"]
+        return value
+
+    def purchase_plan(self):
+        if self.purchase is not None:
+            return self.purchase
+        funds = self.stock(self.spec.settings.money)
+        price = self.p["purchase_price"]
+        best = (-self.w["stop"], None)
+        for space, action, i, _ in self.open_purchases(self.p["purchasable"]):
             if not self.g._space_possible(space):
                 continue
             gaps = {}
@@ -425,9 +435,7 @@ class _Decision:
             shortage = sum(gaps.values())
             if not shortage or price * shortage > funds:
                 continue
-            value = self.space(action, i) - shortage * self.w["buy_penalty"]
-            if not self.s.discs[0]:
-                value -= (i + 1) * self.w["slot_cost"]
+            value = self.purchase_value(action, i, shortage)
             if value > best[0]:
                 best = value, max(gaps, key=gaps.get)
         self.purchase = best

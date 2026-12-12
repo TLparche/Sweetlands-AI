@@ -63,6 +63,51 @@ def test_hand_and_public_sampling():
     assert np.all(remaining_distances(game) >= 0)
 
 
+def test_planned_row_priority_expires_at_target():
+    from sweetlands.agents.portfolio import PlanAgent
+
+    game = turn()
+    game.apply(game.layout.encode("space", "work", "slot"))
+    profile_ = profile("post")
+    stage = profile_["rounds"][0]
+    stage.update(row_targets={"arch": 1}, row_priority={"arch": 100})
+    decision = PlanAgent(0, profile_).decision(game)
+    key = next(
+        game.layout.decode(a)
+        for a in game.legal_actions()
+        if game.layout.decode(a)[:2] == ("build", "arch")
+    )
+    value = decision.priority(key)
+    stage["row_targets"]["arch"] = 0
+    assert decision.priority(key) == value - 100
+
+
+def test_saving_for_a_row_respects_full_price_and_money():
+    from sweetlands.agents.portfolio import PlanAgent
+    from sweetlands.ruleset import Ruleset
+
+    rules = synthetic().model_dump()
+    rules["resources"].append({"id": "coin"})
+    rules["rounds"]["solo"]["money"] = "coin"
+    game = SoloGame(Ruleset.model_validate(rules), 42)
+    game.apply(game.layout.encode("procedure", "support", "0"))
+    game.sample_chance()
+    game.state.occupancy.fill(-1)
+    resources = game.spec.index["resources"]
+    game.state.resources[0, resources["ore"]] = 2
+    game.state.resources[0, resources["coin"]] = 6
+    settings = profile("post")
+    settings.update(purchase_price=3, purchasable=[])
+    settings["weights"]["buy_penalty"] = 1
+    settings["rounds"][0].update(
+        row_targets={"arch": 1}, build_target=0, build_supply=5
+    )
+    plan = PlanAgent(0, settings)
+    assert plan.decision(game).purchase_plan()[1] == "ore"
+    game.state.resources[0, resources["coin"]] -= 1
+    assert plan.decision(game).purchase_plan()[1] is None
+
+
 def test_halving_uses_matching_terminal_samples(monkeypatch):
     game = turn()
     agent = ImprovedAgent(5, config(), seconds=100, samples=3)
