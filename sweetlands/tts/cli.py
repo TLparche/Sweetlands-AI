@@ -84,7 +84,7 @@ def read_inputs(out, locations, source=None):
         if source is None:
             source = paths.private_path("source_save").read_bytes()
         assets = bind_hud(profile, load_save(source), data, hooks)
-    face = locations.get("discard_face", "down")
+    face = locations.get("discard_face", "up")
     if face not in {"down", "up", "keep"}:
         raise ValueError("invalid discard face")
     if data is not None:
@@ -259,7 +259,7 @@ def main(argv=None):
     builder.add_argument("--name", default="SL-Auto")
     builder.add_argument(
         "--discard-face", choices=("down", "up", "keep"),
-        help="orientation after discarding (default: down)",
+        help="orientation after discarding (default: up)",
     )
     commands.add_parser("verify").add_argument("--out", type=Path)
     commands.add_parser("board-map")

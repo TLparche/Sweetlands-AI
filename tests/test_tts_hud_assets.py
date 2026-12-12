@@ -29,7 +29,7 @@ def test_asset_append_build_verify_and_original_prefix(tmp_path, monkeypatch, ex
     )
     out = tmp_path / "output"
     for face in ("down", "up", "keep"):
-        args = ["build"] if face == "down" else ["build", "--discard-face", face]
+        args = ["build"] if face == "up" else ["build", "--discard-face", face]
         assert cli.main(args) == cli.main(["verify"]) == 0
         save = json.loads((out / cli.SAVE).read_bytes())
         assert save["CustomUIAssets"] == source.get("CustomUIAssets", []) + [
