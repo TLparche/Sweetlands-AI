@@ -86,6 +86,10 @@ def test_stratified_rollout_labels_and_conditional_checkpoint(tmp_path):
     assert len(set(turns)) == count > 0
     search = TerminalSearch(1, seconds=2, samples=2, candidates=2)
     labeled = label_trajectory(spec, ep, turns, PortfolioAgent(0, cfg), search)
+    skipped = label_trajectory(
+        spec, ep, turns, PortfolioAgent(0, cfg), TerminalSearch(1, frames=())
+    )
+    assert not any(label[2] for label in skipped["labels"])
     entries = list(examples(spec, labeled, encode))
     slow = [i for i, (_, flag, _) in enumerate(entries) if flag]
     assert len(slow) == count - search.stats["fallbacks"]

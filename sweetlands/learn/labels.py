@@ -80,6 +80,7 @@ def sample_turns(episodes, budget, seed):
 
 def label_trajectory(spec, episode, turns, teacher, search):
     turns = set(turns)
+    before = search.stats.copy()
     game = SoloGame(spec, episode["seed"], character=episode["character"])
     labels = []
     for step, board in enumerate(decision_states(game)):
@@ -90,8 +91,12 @@ def label_trajectory(spec, episode, turns, teacher, search):
                 if board.state.stack[-1].kind != "TURN":
                     raise ValueError("expected a turn to label")
                 fallbacks = search.stats["fallbacks"]
+                roots = search.stats["roots"]
                 action = search.select(board, policy)
-                slow = search.stats["fallbacks"] == fallbacks
+                slow = (
+                    search.stats["roots"] > roots
+                    and search.stats["fallbacks"] == fallbacks
+                )
             else:
                 action = policy.select_game_action(board)
             labels.append(
@@ -107,7 +112,7 @@ def label_trajectory(spec, episode, turns, teacher, search):
         game.apply(episode["actions"][step])
     if game.state_hash() != episode["state_hash"]:
         raise ValueError("student trajectory diverged during labeling")
-    return dict(episode, labels=labels, search=dict(search.stats))
+    return dict(episode, labels=labels, search=dict(search.stats - before))
 
 
 def examples(spec, episode, encode):
