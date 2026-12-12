@@ -60,11 +60,17 @@ def input_digest(root, batches):
     return digest.hexdigest()
 
 
-def _content(node):
+def _content(node, *, drafts=False):
     if isinstance(node, dict):
-        return {k: _content(v) for k, v in node.items() if k != "review"}
+        result = {
+            k: _content(v, drafts=drafts) for k, v in node.items() if k != "review"
+        }
+        review = node.get("review")
+        if drafts and isinstance(review, dict) and review.get("status") == "draft":
+            result["review"] = dict(review)
+        return result
     if isinstance(node, list):
-        return [_content(v) for v in node]
+        return [_content(v, drafts=drafts) for v in node]
     return node
 
 
@@ -116,7 +122,13 @@ def overlay(root, batches):
             or {"status": "draft", "source": "local", "pending": [], "note": ""}
         )
         meta["source"] = f"proposal:{source}"
-        replacement = _content(value)
+        replacement = _content(value, drafts=True)
+        draft = replacement.pop("review", {})
+        if meta["status"] == "draft" and draft:
+            pending = sorted(
+                set(meta.get("pending", [])) | set(draft.get("pending", []))
+            )
+            meta.update(draft, pending=pending)
         replacement["review"] = meta
         row.clear()
         row.update(replacement)
