@@ -54,12 +54,7 @@ class Pair:
             for step in range(2000):
                 expected = digest(py)
                 actual = self.state(g)
-                delta = {
-                    k: (v, actual.get(k))
-                    for k, v in expected.items()
-                    if actual.get(k) != v
-                }
-                assert actual.keys() == expected.keys() and not delta, delta
+                assert actual == expected
                 keys = list(api.legal(g).values())
                 actions = py.legal_actions()
                 assert keys == sorted(self.descriptions[a] for a in actions)
@@ -86,7 +81,7 @@ class Pair:
                 if actor is None:
                     return step
                 if actor == "chance":
-                    pairs = [list(p.values()) for p in api.chance(g).values()]
+                    pairs = [(p[1], p[2]) for p in api.chance(g).values()]
                     total = sum(w for _, w in pairs)
                     assert {k: w / total for k, w in pairs} == dict(chance_keys(py))
                     outcomes = py.chance_outcomes()
@@ -106,6 +101,17 @@ class Pair:
             pytest.fail("rollout exceeded decision bound")
         except Exception as exc:
             exc.add_note(f"seed={seed} step={step} config={config} history={history}")
+            try:
+                expected, actual = digest(py), self.state(g)
+            except Exception as diagnostic_error:
+                exc.add_note(f"digest comparison failed: {diagnostic_error}")
+            else:
+                delta = {
+                    k: (expected.get(k), actual.get(k))
+                    for k in expected.keys() | actual.keys()
+                    if expected.get(k) != actual.get(k)
+                }
+                exc.add_note(f"digest differences (Python, Lua)={delta}")
             raise
 
 
