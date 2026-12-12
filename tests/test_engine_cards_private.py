@@ -1,5 +1,4 @@
 import json
-import os
 import random
 from pathlib import Path
 
@@ -12,6 +11,7 @@ from sweetlands.engine.state import Frame
 from sweetlands.env import SoloEnv
 from sweetlands.paths import PrivateDataMissing, private_dir
 from sweetlands.ruleset import load_ruleset
+from sweetlands.ruleset.stage import effective_dir
 from sweetlands.ruleset.validation import validate
 
 pytestmark = pytest.mark.private
@@ -23,9 +23,7 @@ def card_stage():
         root = private_dir()
     except PrivateDataMissing:
         pytest.skip("private card scenarios unavailable")
-    stage = Path(
-        os.environ.get("SWEETLANDS_RULESET", root / "work" / "t13" / "ruleset-stage")
-    )
+    stage = Path(effective_dir(root))
     cases = stage.parent / "scenarios" / "cards.json"
     if not cases.is_file():
         pytest.skip("private card scenarios unavailable")
