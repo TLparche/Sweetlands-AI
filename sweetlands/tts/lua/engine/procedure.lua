@@ -69,6 +69,9 @@ function M.advance(g, p)
     elseif name == "offer_install" then
         if #g:install_groups(a + 1, b) > 0 then g:push(decision("install", a, b)) end
     elseif name == "build_space" then g:build_frame(a, b)
+    elseif name == "place_building" then g:place_building(a, b)
+    elseif name == "card_row" then s.eligible = U.list(s.flipped)
+    elseif name == "restore_sites" then s.eligible = U.list(a)
     elseif name == "row_rewards" then
         for _, slot in ipairs(g:row(a).slots) do if slot.id == b then g:effects(slot.rewards) break end end
     elseif name == "rabbit" then

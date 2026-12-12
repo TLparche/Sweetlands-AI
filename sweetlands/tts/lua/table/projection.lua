@@ -36,8 +36,8 @@ local function board_pieces(out, seat, s)
         if kind == data.lab_id then
             for i, name in ipairs(data.lab_slots) do
                 if name == slot then
-                    if used then labs[#labs+1] = seat.labs[i]
-                    else native(out, "lab@"..seat.labs[i], seat.labs[i], seat.lab_points[i], {drag=drag}) end
+                    native(out, "lab@"..seat.labs[i], seat.labs[i], seat.lab_points[i], {drag=drag})
+                    if used then labs[#labs+1] = seat.labs[i] end
                 end
             end
         elseif not used and seat.rows[kind] and seat.rows[kind][slot] then

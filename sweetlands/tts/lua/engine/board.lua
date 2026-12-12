@@ -21,7 +21,16 @@ function M.available_slots(g, row)
     local i = g:idx("buildings", row.building)
     local supply = g.d.rules.buildings[i].supply
     local slots = {}
-    if supply and U.count(g.s.buildings, i - 1) >= supply then return slots end
+    if supply then
+        local taken = U.count(g.s.buildings, i - 1)
+        for _, f in ipairs(g.s.stack) do
+            local stage = f.params[1]
+            if f.kind == "PROCEDURE" and stage[1] == "place_building" and stage[2] == row.building then
+                taken = taken + 1
+            end
+        end
+        if taken >= supply then return slots end
+    end
     for _, slot in ipairs(row.slots) do
         if not g.s.row_taken[g.d.row_slots[row.building][slot.id]] then
             slots[#slots + 1] = slot
@@ -88,7 +97,12 @@ function M.move_marker(g, key, m)
 end
 
 function M.build_site(g, h)
-    return g.s.buildings[h] < 0 and (U.contains(g.d.data.capitals, h - 1) or g.s.eligible[h])
+    if g.s.buildings[h] >= 0 or not (U.contains(g.d.data.capitals, h - 1) or g.s.eligible[h]) then return false end
+    for _, f in ipairs(g.s.stack) do
+        local stage = f.params[1]
+        if f.kind == "PROCEDURE" and stage[1] == "place_building" and g.d.cells[stage[3]] == h then return false end
+    end
+    return true
 end
 
 function M.target_site(g, h)
@@ -153,19 +167,24 @@ function M.road(g, key)
 end
 
 function M.construct(g, k, key, space, slot)
-    local row, h = g:row(k), g.d.cells[key]
-    local costs = g:build_cost(row, slot, space)
-    local i = g:idx("buildings", k)
-    g.s.row_taken[g.d.row_slots[k][slot.id]], g.s.buildings[h] = true, i - 1
+    local costs = g:build_cost(g:row(k), slot, space)
+    g.s.row_taken[g.d.row_slots[k][slot.id]] = true
     local stack = g.s.stack
     local pos = #stack
     while pos > 0 and stack[pos].kind == "BUILD" do pos = pos - 1 end
+    while pos > 0 and stack[pos].kind == "PROCEDURE" and stack[pos].params[1][1] == "place_building" do pos = pos - 1 end
+    table.insert(stack, pos + 1, U.stage("place_building", k, key))
     while pos > 0 and stack[pos].kind == "PROCEDURE" and stack[pos].params[1][1] == "row_rewards" do pos = pos - 1 end
     table.insert(stack, pos + 1, U.stage("row_rewards", k, slot.id))
+    g:bill(costs)
+end
+
+function M.place_building(g, k, key)
+    local i, h = g:idx("buildings", k), g.d.cells[key]
+    g.s.buildings[h] = i - 1
     g:push(U.frame("TRIGGER", {"on:build"}))
     g:queue_abilities(g.d.rules.buildings[i].abilities, "immediate")
     g:effects(g:face_rewards(h))
-    g:bill(costs)
 end
 
 return M

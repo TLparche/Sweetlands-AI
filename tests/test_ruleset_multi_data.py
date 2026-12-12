@@ -226,7 +226,7 @@ def test_inactive_preserves_serialized_engine_data(explicit):
     ).encode()
     assert (
         hashlib.sha256(encoded).hexdigest()
-        == "a10825c36d9ed5eeed13f558a9db3dde0304433958d267bb12103b7d2bfc838e"
+        == "950394f1c6a8db99a14fc75ee9f354529323a257e3c2cfebd9d4f5f8cffb23e9"
     )
 
 

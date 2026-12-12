@@ -116,14 +116,20 @@ function M.metric(g, key)
             end
         end
     elseif m == "all_used_cards" then
+        local wild = false
+        if g.c.include_wild and q.color then
+            for _, color in pairs(d.cfg.columns) do if color == q.color then wild = true break end end
+        end
         for i, v in ipairs(s.tableau) do
             local card = d.rules.cards[i]
-            if v > 0 and (not q.color or card.color == q.color or (g.c.include_wild and card.color == d.cfg.wild))
+            if v > 0 and (not q.color or card.color == q.color or (wild and card.color == d.cfg.wild))
                 and (not q.icon or d.data.icons[i][q.icon]) then n = n + v end
         end
     elseif m == "owned_icons" then return g:owned_icons(q.icon)
     elseif m == "automated_cards" then
-        for _, v in ipairs(s.installed) do if v >= 0 then n = n + 1 end end
+        for _, v in ipairs(s.installed) do
+            if v >= 0 and (not q.color or d.cfg.columns[d.data.groups[v + 1]] == q.color) then n = n + 1 end
+        end
     elseif m == "smallest_automated_column" or m == "minimum_color_step_sum" then
         for i, group in ipairs(d.data.groups) do
             local v = 0

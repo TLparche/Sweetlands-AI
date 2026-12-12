@@ -113,6 +113,7 @@ function M.choose_solo(g, p, value)
             if pair[1] == tonumber(value) then chosen = pair[2] else rest[#rest + 1] = pair end
         end
         g:push(#rest > 1 and U.decision("ability_order", rest) or U.frame("ABILITY", {rest[1][2]}))
+        g:push(U.stage("card_row"))
         g:push(U.frame("ABILITY", {chosen}))
     elseif name == "mixed" then
         if value ~= "decline" then

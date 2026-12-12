@@ -53,7 +53,9 @@ class BoardActions:
         supply = self.rules.buildings[i].supply
         if (
             supply is not None
-            and np.count_nonzero(self.state.buildings[p] == i) >= supply
+            and np.count_nonzero(self.state.buildings[p] == i)
+            + sum(kind == row.building for kind, _ in self.reserved_builds(p))
+            >= supply
         ):
             return []
         result = [
@@ -67,6 +69,13 @@ class BoardActions:
 
     def _row(self, kind):
         return self.spec.rows[self.state.boards[self.state.turn]][kind]
+
+    def reserved_builds(self, player):
+        for frame in self.state.stack:
+            if frame.player == player and frame.kind == "PROCEDURE":
+                stage = frame.params[0]
+                if stage[0] == "place_building":
+                    yield stage[1], stage[2]
 
     def _costs(self, row, slot, space):
         p = self.state.turn
@@ -131,12 +140,17 @@ class BoardActions:
         s, spec = self.state, self.spec
         row = self._row(k)
         cost = self._costs(row, slot, space)
-        site = spec.hexes[h]
         s.personal.row_taken[spec.row_slots[k, slot.id]] = True
-        s.buildings[p, site] = spec.index["buildings"][k]
         insert = len(s.stack)
         while insert and s.stack[insert - 1].kind == "BUILD":
             insert -= 1
+        while (
+            insert
+            and s.stack[insert - 1].kind == "PROCEDURE"
+            and s.stack[insert - 1].params[0][0] == "place_building"
+        ):
+            insert -= 1
+        s.stack.insert(insert, self.stage("place_building", k, h))
         while (
             insert
             and s.stack[insert - 1].kind == "PROCEDURE"
@@ -144,6 +158,12 @@ class BoardActions:
         ):
             insert -= 1
         s.stack.insert(insert, self.stage("row_rewards", k, slot.id))
+        self._bill(p, cost)
+
+    def _place_building(self, k, h):
+        p, spec = self.state.turn, self.spec
+        site = spec.hexes[h]
+        self.state.buildings[p, site] = spec.index["buildings"][k]
         self.schedule(
             *(
                 Frame("ABILITY", p, (a,))
@@ -153,7 +173,6 @@ class BoardActions:
             Frame("TRIGGER", p, ("on:build",)),
         )
         self.effects(p, self._face_rewards(site))
-        self._bill(p, cost)
 
     def _face_rewards(self, h):
         if h in self.spec.capitals:

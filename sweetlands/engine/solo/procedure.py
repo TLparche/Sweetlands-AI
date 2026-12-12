@@ -26,7 +26,7 @@ class BoardProcedure(Procedure):
     pay_bonus_build: bool = False
     cap_city_score: bool = True
     choose_tied_group: bool = True
-    include_wild: bool = False
+    include_wild: bool = True
     rabbit_points: int | None = None
     finite_special_supply: bool = False
     special_on_placement: bool = False
@@ -153,8 +153,10 @@ class BoardProcedure(Procedure):
                 s.roads[p, e] for e in spec.edge_neighbors[site]
             )
         if kind == "build":
-            return s.buildings[p, site] < 0 and (
-                site in spec.capitals or s.board_for(p).eligible[site]
+            return (
+                s.buildings[p, site] < 0
+                and (site in spec.capitals or s.board_for(p).eligible[site])
+                and all(spec.hexes[h] != site for _, h in game.reserved_builds(p))
             )
         if kind == "target":
             n = int(s.rabbits[p].sum())
@@ -258,7 +260,7 @@ class BoardProcedure(Procedure):
                 if not selector.color and not selector.icon:
                     return int(s.tableau[p].sum())
                 colors = {selector.color}
-                if self.include_wild:
+                if self.include_wild and selector.color in spec.settings.columns.values():
                     colors.add(spec.settings.wild)
                 return sum(
                     int(s.tableau[p, i])
@@ -269,7 +271,14 @@ class BoardProcedure(Procedure):
             case "owned_icons":
                 return game.owned_icons(p, selector.icon)
             case "automated_cards":
-                return int(np.count_nonzero(s.board_for(p).installed >= 0))
+                installed = s.board_for(p).installed
+                if not selector.color:
+                    return int(np.count_nonzero(installed >= 0))
+                return sum(
+                    int(np.count_nonzero(installed == i))
+                    for i, group in enumerate(spec.groups)
+                    if spec.settings.columns[group] == selector.color
+                )
             case "smallest_automated_column":
                 return min(
                     (
