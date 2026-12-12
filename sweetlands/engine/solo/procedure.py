@@ -26,7 +26,7 @@ class BoardProcedure(Procedure):
     pay_bonus_build: bool = False
     cap_city_score: bool = True
     choose_tied_group: bool = True
-    include_wild: bool = False
+    include_wild: bool = True
     rabbit_points: int | None = None
     finite_special_supply: bool = False
     special_on_placement: bool = False
@@ -258,7 +258,7 @@ class BoardProcedure(Procedure):
                 if not selector.color and not selector.icon:
                     return int(s.tableau[p].sum())
                 colors = {selector.color}
-                if self.include_wild:
+                if self.include_wild and selector.color in spec.settings.columns.values():
                     colors.add(spec.settings.wild)
                 return sum(
                     int(s.tableau[p, i])
@@ -269,7 +269,14 @@ class BoardProcedure(Procedure):
             case "owned_icons":
                 return game.owned_icons(p, selector.icon)
             case "automated_cards":
-                return int(np.count_nonzero(s.board_for(p).installed >= 0))
+                installed = s.board_for(p).installed
+                if not selector.color:
+                    return int(np.count_nonzero(installed >= 0))
+                return sum(
+                    int(np.count_nonzero(installed == i))
+                    for i, group in enumerate(spec.groups)
+                    if spec.settings.columns[group] == selector.color
+                )
             case "smallest_automated_column":
                 return min(
                     (

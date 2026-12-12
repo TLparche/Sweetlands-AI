@@ -382,7 +382,7 @@ def test_tie_is_one_group_then_tech_flip_and_card_skip(spec):
     g.sample_chance()
     act(g, "card", "note")
     act(g, "procedure", "install", "left")
-    assert g.state.tableau.sum() == 1 and count(g, "colored") == 0
+    assert g.state.tableau.sum() == 1 and count(g, "colored") == 1
     assert (0, "skip.immediate", "note") in g.state.log
     assert g.state.points[0, 0] == 13
 

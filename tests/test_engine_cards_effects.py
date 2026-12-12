@@ -240,3 +240,28 @@ def test_search_stops_at_first_match_and_handles_empty_deck():
     assert g.chance_outcomes() == [(g.layout.encode("procedure", "shuffle_empty"), 1.0)]
     g.sample_chance()
     assert g.state.stack[-1].kind == "TURN"
+
+
+def test_wild_play_counts_all_colors_and_installation_counts_one_column():
+    r = synthetic()
+    columns = r.rounds.solo.columns
+    columns["middle"] = "blue"
+    g = game(SoloSpec(r))
+    deal(g, "note")
+    act(g, "card", "note")
+
+    def counts(game, metric):
+        return [
+            game.procedure.count(
+                game, 0, Selector(id="sample", metric=metric, color=color)
+            )
+            for color in columns.values()
+        ]
+
+    assert counts(g, "all_used_cards") == [1, 1, 1]
+    for group in columns:
+        branch = g.clone()
+        act(branch, "procedure", "install", group)
+        assert counts(branch, "all_used_cards") == [1, 1, 1]
+        assert counts(branch, "automated_cards") == [int(k == group) for k in columns]
+        assert branch.state.tableau.sum() == 1
