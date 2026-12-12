@@ -65,6 +65,14 @@ def main(argv=None):
             else:
                 for key in ("review", "manual", "ruleset_hash"):
                     print(key, result[key])
+                for card, icons in result["inventory_icon_corrections"].items():
+                    print(
+                        "inventory_icon_correction",
+                        card,
+                        icons["inventory"],
+                        "->",
+                        icons["printed"],
+                    )
                 for key in ("warnings", "errors"):
                     for message in result[key]:
                         print(message, file=sys.stderr)

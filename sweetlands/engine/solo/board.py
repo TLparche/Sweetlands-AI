@@ -35,11 +35,15 @@ class BoardActions:
 
     def face_options(self, terrain):
         s, spec = self.state, self.spec
+        if (
+            spec.index["terrain_types"][terrain] in spec.special_terrain
+            and not self.procedure.finite_special_supply
+        ):
+            return spec.faces[terrain]
         return [
             i
             for i in spec.faces[terrain]
             if spec.settings.faces[i].supply is None
-            or not self.procedure.finite_special_supply
             or np.count_nonzero(s.face == i) < spec.settings.faces[i].supply
         ]
 
@@ -160,8 +164,10 @@ class BoardActions:
         ):
             return ()
         s.flipped[h] = True
-        key = self.rules.terrain_types[s.terrain[0, h]].id
-        if self.procedure.special_on_placement and len(spec.faces[key]) > 1:
+        if (
+            self.procedure.special_on_placement
+            and s.terrain[0, h] in spec.special_terrain
+        ):
             return ()
         return self._face_rewards(h)
 
@@ -173,7 +179,10 @@ class BoardActions:
         self.continue_solo("zones")
         self.effects(0, self.flip_rewards(site))
         self.effects(0, spec.tiles[site].bonus)
-        if self.procedure.special_on_placement and len(spec.faces[t]) > 1:
+        if (
+            self.procedure.special_on_placement
+            and s.terrain[0, site] in spec.special_terrain
+        ):
             self.effects(0, self._face_rewards(site))
 
     def _move_marker(self, k, m):

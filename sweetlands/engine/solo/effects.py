@@ -177,6 +177,8 @@ class SoloEffects:
             case "mixed_placement":
                 self.schedule(decision("mixed", e, e.terrain.max, e.road.max))
             case "move_support":
+                if s.passed[0] and s.round == self.rules.rounds.count:
+                    return
                 if e.actor == "player":
                     self.schedule(decision("support"))
                 else:

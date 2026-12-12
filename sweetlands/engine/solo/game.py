@@ -292,20 +292,19 @@ class SoloGame(SoloEffects, CardSearch, BoardActions, Game):
             yield from super()._targets(f)
 
     def _options(self, f):
-        if f.kind in {"TURN", "BUILD", "PLACE_TERRAIN", "PLACE_ROAD"}:
-            if f.kind == "TURN":
-                yield from self._turn_options(f.player)
-            else:
-                yield from self._targets(f)
-                if not f.minimum:
-                    yield ("stop",)
+        if f.kind == "TURN":
+            yield from self._turn_options(f.player)
             limit = self.procedure.free_limit
             if (
-                not f.minimum
+                self.state.phase == "action"
                 and not self.in_payment
                 and (limit is None or f.free_used < limit)
             ):
                 yield from self._conversion_options(f.player)
+        elif f.kind in {"BUILD", "PLACE_TERRAIN", "PLACE_ROAD"}:
+            yield from self._targets(f)
+            if not f.minimum:
+                yield ("stop",)
         else:
             yield from super()._options(f)
 
@@ -366,8 +365,7 @@ class SoloGame(SoloEffects, CardSearch, BoardActions, Game):
         if kind == "convert":
             rule = self.rules.conversions[spec.index["conversions"][args[0]]]
             s.stack.pop()
-            if f.kind == "TURN":
-                s.eligible[:] = s.flipped
+            s.eligible[:] = s.flipped
             self.schedule(replace(f, free_used=f.free_used + 1))
             if rule.cost is None:
                 self._bill(0, [rule.effect])

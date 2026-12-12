@@ -28,7 +28,7 @@ class SoloProcedure(Procedure):
     choose_tied_group: bool = True
     include_wild: bool = False
     rabbit_points: int | None = None
-    finite_special_supply: bool = True
+    finite_special_supply: bool = False
     special_on_placement: bool = False
     cumulative_industry: bool = True
     connected_ports: bool = True
@@ -36,10 +36,13 @@ class SoloProcedure(Procedure):
     income_cap: int | None = None
     direct_install_is_play: bool = False
     card_search: str = "choose"
+    capital_edges: str = "spokes"
 
     def __post_init__(self):
         if self.card_search not in ("choose", "reveal"):
             raise ValueError("unknown card search mode")
+        if self.capital_edges not in ("spokes", "all"):
+            raise ValueError("unknown capital edge mode")
         if any(
             n is not None and n < 0
             for n in (self.free_limit, self.income_cap, self.rabbit_points)
@@ -121,6 +124,8 @@ class SoloProcedure(Procedure):
                 s.occupancy.fill(-1)
                 s.discs.fill(0)
                 s.flips_used.fill(False)
+                for flag in game.spec.settings.round_flags or ():
+                    s.modifiers[player].pop(flag, None)
                 s.passed.fill(False)
                 if s.round == rules.rounds.count:
                     game.schedule(stage("finish"))
@@ -183,9 +188,12 @@ class SoloProcedure(Procedure):
                 and bool(game.face_options(item))
             )
         if kind == "road":
-            return not s.roads[p, site] and (
-                site in spec.start_edges
-                or any(s.roads[p, e] for e in spec.edge_neighbors[site])
+            if s.roads[p, site]:
+                return False
+            if site in spec.capital_boundary:
+                return self.capital_edges == "all"
+            return site in spec.start_edges or any(
+                s.roads[p, e] for e in spec.edge_neighbors[site]
             )
         if kind == "build":
             return s.buildings[p, site] < 0 and (
@@ -205,6 +213,12 @@ class SoloProcedure(Procedure):
     def count(self, game, p, selector):
         s, spec = game.state, game.spec
         ix, metric = spec.index, selector.metric
+        if (
+            selector.terrain
+            and metric in ("placed_terrain", "flipped_terrain", "placed_buildings")
+            and ix["terrain_types"][selector.terrain] in spec.special_terrain
+        ):
+            return 0
         match metric:
             case "placed_terrain" | "flipped_terrain":
                 terrain = (
@@ -278,7 +292,11 @@ class SoloProcedure(Procedure):
             case "cap_city_score":
                 return int(self.cap_city_score)
             case "largest_terrain_count":
-                return max(Counter(s.terrain[p, s.terrain[p] >= 0]).values(), default=0)
+                counts = Counter(s.terrain[p, s.terrain[p] >= 0])
+                return max(
+                    (n for t, n in counts.items() if t not in spec.special_terrain),
+                    default=0,
+                )
             case "all_used_cards":
                 if not selector.color and not selector.icon:
                     return int(s.tableau[p].sum())
