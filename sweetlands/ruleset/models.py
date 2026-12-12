@@ -31,6 +31,11 @@ class Item(Model):
     review: Review | None = None
 
 
+class IconCorrection(Model):
+    inventory: list[Id] = unordered()
+    printed: list[Id] = unordered()
+
+
 class Meta(Item):
     version: Id
     players: list[Positive] = unordered(min_length=1)
@@ -38,6 +43,7 @@ class Meta(Item):
     icon_tags: dict[Id, list[Id]] = Field(
         default_factory=dict, json_schema_extra={"x-unordered-values": True}
     )
+    icon_corrections: dict[Id, IconCorrection] | None = None
 
 
 class Selector(Item):
@@ -153,6 +159,10 @@ class Hex(Item):
     bonus: list[Program] = Field(default_factory=list)
 
 
+class TerrainType(Item):
+    special: bool | None = None
+
+
 class MapSide(Item):
     hexes: list[Hex] = unordered()
     geometry_id: Id | None = None
@@ -200,6 +210,7 @@ class SoloRules(Model):
     rabbit_overflow: list[Program]
     support: list[list[Id]]
     city_kinds: Positive
+    round_flags: list[Id] | None = unordered(default=None)
 
 
 class Rounds(Item):
@@ -242,7 +253,7 @@ class Ruleset(Model):
     meta: Meta
     resources: list[Item] = unordered(min_length=1)
     score_kinds: list[Item] = unordered(min_length=1)
-    terrain_types: list[Item] = unordered(default_factory=list)
+    terrain_types: list[TerrainType] = unordered(default_factory=list)
     selectors: list[Selector] = unordered(default_factory=list)
     spaces: list[Space] = unordered(min_length=1)
     buildings: list[Building] = unordered(default_factory=list)

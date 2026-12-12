@@ -6,6 +6,7 @@ import pytest
 
 from sweetlands.paths import private_dir
 from sweetlands.ruleset.cli import main
+from sweetlands.ruleset.stage import effective_dir
 from sweetlands.ruleset.validation import validate
 
 TOY = Path(__file__).parent / "fixtures" / "ruleset_toy"
@@ -142,5 +143,11 @@ def test_duplicate_json_key(toy, capsys):
 
 @pytest.mark.private
 def test_private_ruleset():
-    report = validate(private_dir() / "ruleset", allow_draft=True)
-    assert report["valid"], report["errors"]
+    directory = effective_dir(private_dir())
+    sources = directory.parent / "ruleset"
+    paths = {directory}
+    if sources.is_dir():
+        paths.add(sources)
+    for path in paths:
+        report = validate(path, allow_draft=True)
+        assert report["valid"], report["errors"]

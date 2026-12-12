@@ -22,22 +22,25 @@ def _duplicates(values):
     return [key for key, count in Counter(values).items() if count > 1]
 
 
-def _inventory_errors(ruleset, path):
+def _check_inventory(ruleset, path, errors):
     with path.open(encoding="utf-8-sig") as stream:
         index = json.load(stream)
     if not isinstance(index, dict):
-        return ["cards.json: expected a CardID index"]
+        errors.append("cards.json: expected a CardID index")
+        return {}
     tags_by_id = defaultdict(list)
     if isinstance(index.get("cards"), list):
         for row in index["cards"]:
             if not isinstance(row, dict) or "card_id" not in row:
-                return ["cards.json: invalid inventory card record"]
+                errors.append("cards.json: invalid inventory card record")
+                return {}
             tags_by_id[str(row["card_id"])].append(row.get("tags"))
     else:
         for card_id, row in index.items():
             if isinstance(row, dict):
                 tags_by_id[card_id].append(row.get("Tags"))
-    errors = []
+    corrections = ruleset.meta.icon_corrections or {}
+    applied = set()
     colors, icons = ruleset.meta.color_tags, ruleset.meta.icon_tags
     for card in ruleset.cards:
         records = tags_by_id.get(card.card_id, [])
@@ -47,13 +50,23 @@ def _inventory_errors(ruleset, path):
         ):
             errors.append(f"cards.{card.id}: inventory CardID or Tags missing")
             continue
+        printed = Counter(card.icons)
+        correction = corrections.get(card.card_id)
         for tags in records:
             if [colors[tag] for tag in tags if tag in colors] != [card.color]:
                 errors.append(f"cards.{card.id}: inventory color mismatch")
             expected = Counter(icon for tag in tags for icon in icons.get(tag, []))
-            if Counter(card.icons) != expected:
+            if correction and (
+                expected == Counter(correction.inventory)
+                and expected != printed
+                and printed == Counter(correction.printed)
+            ):
+                applied.add(card.card_id)
+            elif correction or printed != expected:
                 errors.append(f"cards.{card.id}: inventory icons mismatch")
-    return errors
+    for key in sorted(corrections.keys() - applied):
+        errors.append(f"meta.icon_corrections.{key}: correction did not match")
+    return {key: corrections[key].model_dump() for key in sorted(applied)}
 
 
 def validate(directory, *, allow_draft=False):
@@ -71,6 +84,11 @@ def validate(directory, *, allow_draft=False):
     colors = set(ruleset.meta.color_tags.values())
     icons = {icon for values in ruleset.meta.icon_tags.values() for icon in values}
     solo = ruleset.rounds.solo
+    openings = Counter(s.opens_round or 1 for s in ruleset.spaces)
+    reveals = ruleset.rounds.reveals
+    for number in sorted((openings.keys() - {1}) | reveals.keys()):
+        if openings[number] != reveals.get(number, 0):
+            errors.append(f"rounds.reveals.{number}: count disagrees with opens_round")
     if solo:
         if set(solo.columns.values()) - colors or solo.wild not in colors:
             errors.append("rounds.solo.columns: unknown card color")
@@ -148,6 +166,14 @@ def validate(directory, *, allow_draft=False):
                 errors.append(f"{path}: owned icon count requires an icon")
             if (
                 isinstance(value, Industry)
+                and not value.group
+                and path.startswith(
+                    ("$.maps[", "$.tracks[", "$.personal_boards[", "$.rounds.")
+                )
+            ):
+                errors.append(f"{path}: industry effect requires a group")
+            if (
+                isinstance(value, Industry)
                 and solo
                 and value.group
                 and value.group not in solo.columns
@@ -201,14 +227,16 @@ def validate(directory, *, allow_draft=False):
         inventory = private_dir() / "inventory" / "cards.json"
     except PrivateDataMissing:
         inventory = None
+    applied = {}
     if inventory is None or not inventory.is_file():
         warnings.append("card inventory unavailable, skipped tag comparison")
     else:
-        errors.extend(_inventory_errors(ruleset, inventory))
+        applied = _check_inventory(ruleset, inventory, errors)
     return {
         "valid": not errors,
         "errors": errors,
         "warnings": warnings,
+        "inventory_icon_corrections": applied,
         "sections": counts,
         "review": dict(reviews),
         "manual": {
