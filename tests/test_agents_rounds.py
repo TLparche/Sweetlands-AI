@@ -12,6 +12,7 @@ from sweetlands.engine import CHANCE
 from sweetlands.engine.solo import SoloGame
 from sweetlands.eval import cli
 from sweetlands.ruleset.dsl import Count, Number, Points, Repeat, Resources
+from sweetlands.ruleset.models import Ability
 
 
 def settings():
@@ -177,6 +178,23 @@ def test_cash_needs_a_profitable_use_and_income_needs_another_payment():
     assert plan.cash_demand(game, 1) == 0
     game.state.round = game.rules.rounds.count
     assert plan.decision(game).resource_value("ore", True) == 0
+
+
+def test_card_income_starts_with_the_next_payment():
+    game = turn()
+    p = RoundPlanner(0, settings()).policy(game)
+    p.profile["income_prices"] = {"ore": 1}
+    p.profile["rounds"][0]["income"] = 1
+    p.profile["rounds"][1]["income"] = 0
+    card = game.rules.cards[game.spec.index["cards"]["note"]]
+    bonus = Ability(trigger="income", effect=Points(op="points", kind="live", q=3))
+    for round_number, gain in ((1, 3), (2, 0)):
+        game.state.round = round_number
+        decision = p.decision(game)
+        before = decision.card(card.id)
+        card.abilities.append(bonus)
+        assert decision.card(card.id) - before == gain
+        card.abilities.pop()
 
 
 def test_repeated_card_effect_counts_current_public_tags():

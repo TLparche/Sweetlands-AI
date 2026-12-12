@@ -117,6 +117,14 @@ class _RoundDecision(_PlanDecision):
     def card(self, key):
         card = self.g.rules.cards[self.spec.index["cards"][key]]
         value = super().card(key)
+        if "income_prices" in self.p:
+            receipts = self.left if self.stage["income"] else 0
+            excess = (1 + self.left - receipts) * self.w["ongoing"]
+            if not receipts and "income" in self.stage["triggers"]:
+                excess += self.stage["card_bonus"]
+            value -= excess * sum(
+                self.effect(a.effect) for a in card.abilities if a.trigger == "income"
+            )
         stars = self.p["card_stars"].get(key)
         if stars is not None:
             value += (stars[self.round - 1] - self.w["neutral_star"]) * self.w["star"]
