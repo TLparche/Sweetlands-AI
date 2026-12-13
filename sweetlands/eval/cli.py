@@ -72,7 +72,7 @@ def main(argv=None):
     parser.add_argument(
         "--plan-selection", choices=("fixed", "hand", "simulate"), default="fixed"
     )
-    parser.add_argument("--decision-seconds", type=float, default=0.5)
+    parser.add_argument("--decision-seconds", type=float)
     parser.add_argument("--thresholds", type=float, nargs="+", default=[])
     parser.add_argument("--quantiles", type=float, nargs="+", default=[0.1, 0.5, 0.9])
     parser.add_argument(
@@ -80,6 +80,9 @@ def main(argv=None):
     )
     parser.add_argument("--output", type=Path, required=True)
     args = parser.parse_args(argv)
+    use_default_seconds = args.decision_seconds is None
+    if use_default_seconds:
+        args.decision_seconds = 0.5
     round_agent = args.agent in ("round", "round-improved")
     configured = args.agent in ("strategy", "portfolio", "improved") or round_agent
     if configured != bool(args.strategy_config):
@@ -164,6 +167,13 @@ def main(argv=None):
                     raise ValueError("unknown or empty teacher character set")
                 factories = {ch: factories[ch] for ch in characters}
                 if round_agent:
+                    turn_seconds = profile["search"].get("turn_seconds")
+                    if (
+                        use_default_seconds
+                        and args.agent == "round"
+                        and turn_seconds is not None
+                    ):
+                        args.decision_seconds = turn_seconds
                     options["make_agent"] = partial(
                         _round_agent,
                         profile,

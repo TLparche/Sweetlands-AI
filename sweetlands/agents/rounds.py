@@ -423,13 +423,26 @@ class RoundPlanner:
         )
         limits = self.config["search"]
         self.seconds = limits["seconds"] if seconds is None else seconds
+        self.turn_seconds = limits.get("turn_seconds")
+        if self.turn_seconds is not None and seconds is not None:
+            self.turn_seconds = seconds
+            self.seconds = min(seconds, limits["seconds"])
         self.samples = limits["samples"]
+        self.turn_samples = limits.get("turn_samples")
         self.branches = limits.get("branches", 0)
         self.distinct_final_builds = limits.get("distinct_final_builds", False)
         self.widths = {"TURN": limits["candidates"], **limits.get("frames", {})}
         if (
             not np.isfinite(self.seconds)
             or self.seconds <= 0
+            or (
+                self.turn_seconds is not None
+                and (not np.isfinite(self.turn_seconds) or self.turn_seconds <= 0)
+            )
+            or (
+                self.turn_samples is not None
+                and (not isinstance(self.turn_samples, int) or self.turn_samples < 1)
+            )
             or not isinstance(self.samples, int)
             or not isinstance(self.branches, int)
             or self.branches < 0
@@ -484,10 +497,21 @@ class RoundPlanner:
 
     def ranked_actions(self, game):
         policy = self.policy(game)
-        width = self.widths.get(game.state.stack[-1].kind)
+        frame = game.state.stack[-1].kind
+        width = self.widths.get(frame)
         if width is None:
             return policy.ranked_actions(game)
-        deadline = perf_counter() + self.seconds
+        seconds = (
+            self.turn_seconds
+            if frame == "TURN" and self.turn_seconds is not None
+            else self.seconds
+        )
+        samples = (
+            self.turn_samples
+            if frame == "TURN" and self.turn_samples is not None
+            else self.samples
+        )
+        deadline = perf_counter() + seconds
         if self.deadline is not None:
             deadline = min(deadline, self.deadline)
         decision = policy.decision(game)
@@ -515,7 +539,7 @@ class RoundPlanner:
             return ranked
         totals = dict.fromkeys(active, 0.0)
         self.stats["roots"] += 1
-        for sample in range(self.samples):
+        for sample in range(samples):
             seed = self.rng.integers(2**63 - 1)
             values = {}
             for a in active:

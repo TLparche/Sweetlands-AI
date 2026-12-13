@@ -100,6 +100,34 @@ def test_second_turn_branches_use_the_same_sample_as_the_first_line(monkeypatch)
     assert planner.stats["second_branches"] == min(2, len(seen))
 
 
+def test_turn_overrides_leave_build_budget_and_samples_independent(monkeypatch):
+    game = turn()
+    cfg = settings()
+    cfg["search"].update(turn_seconds=3, turn_samples=3, frames={"BUILD": 2})
+    planner = RoundPlanner(5, cfg)
+    monkeypatch.setattr("sweetlands.agents.rounds.perf_counter", lambda: 10)
+    monkeypatch.setattr(
+        type(planner.policy(game).decision(game)), "priority", lambda *_: 0
+    )
+    calls = []
+
+    def sample(_, policy, action, seed, deadline):
+        calls.append((seed, deadline))
+        return 0
+
+    monkeypatch.setattr(planner, "_sample", sample)
+    planner.ranked_actions(game)
+    assert len({seed for seed, _ in calls}) == 3
+    assert {deadline for _, deadline in calls} == {13}
+    calls.clear()
+    game.state.flipped.fill(True)
+    game.apply(game.layout.encode("space", "work", "slot"))
+    assert game.state.stack[-1].kind == "BUILD"
+    planner.ranked_actions(game)
+    assert len({seed for seed, _ in calls}) == 1
+    assert {deadline for _, deadline in calls} == {11}
+
+
 def test_final_build_comparison_covers_distinct_kinds(monkeypatch):
     game = turn()
     game.state.round = game.rules.rounds.count
@@ -277,10 +305,24 @@ def test_paid_installation_leaves_reserved_diamonds_and_free_choice_uses_color()
     )
 
 
-@pytest.mark.parametrize("name", ["round", "round-improved"])
-def test_round_policy_evaluation_entry_point(tmp_path, monkeypatch, name):
+@pytest.mark.parametrize(
+    ("name", "turn_seconds", "use_flag", "expected"),
+    [
+        ("round", None, True, 0.01),
+        ("round-improved", None, True, 0.01),
+        ("round", None, False, 0.5),
+        ("round", 0.02, False, 0.02),
+        ("round", 0.02, True, 0.01),
+    ],
+)
+def test_round_policy_evaluation_entry_point(
+    tmp_path, monkeypatch, name, turn_seconds, use_flag, expected
+):
     config = tmp_path / "profile.json"
-    config.write_text(json.dumps(settings()), encoding="utf8")
+    profile = settings()
+    if turn_seconds is not None:
+        profile["search"]["turn_seconds"] = turn_seconds
+    config.write_text(json.dumps(profile), encoding="utf8")
     output = tmp_path / "result.json"
     factory = partial(SoloGame, turn().spec)
     monkeypatch.setattr(
@@ -295,8 +337,7 @@ def test_round_policy_evaluation_entry_point(tmp_path, monkeypatch, name):
                 str(config),
                 "--ruleset",
                 str(tmp_path),
-                "--decision-seconds",
-                "0.01",
+                *(["--decision-seconds", "0.01"] if use_flag else []),
                 "--output",
                 str(output),
             ]
@@ -305,5 +346,5 @@ def test_round_policy_evaluation_entry_point(tmp_path, monkeypatch, name):
     )
     report = json.loads(output.read_bytes())
     assert report["agent"] == name
-    assert report["decision_seconds"] == 0.01
+    assert report["decision_seconds"] == expected
     assert report["overall"]["games"] == 1
